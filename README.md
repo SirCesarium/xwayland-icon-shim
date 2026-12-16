@@ -71,6 +71,19 @@ sudo dnf install xwayland-icon-shim
 systemctl --user enable --now xwayland-icon-shim
 ```
 
+### Debian / Ubuntu
+
+The APT repository is published from GitHub Pages:
+
+```sh
+sudo install -d /usr/share/keyrings
+curl -fsSL https://sircesarium.github.io/xwayland-icon-shim/xwayland-icon-shim.gpg | sudo tee /usr/share/keyrings/xwayland-icon-shim.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/xwayland-icon-shim.gpg] https://sircesarium.github.io/xwayland-icon-shim stable main" | sudo tee /etc/apt/sources.list.d/xwayland-icon-shim.list
+sudo apt update
+sudo apt install xwayland-icon-shim
+systemctl --user enable --now xwayland-icon-shim
+```
+
 ## Usage
 
 ```sh
