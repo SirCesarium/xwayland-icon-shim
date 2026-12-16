@@ -1,6 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{create_dir_all, metadata, read_dir, read_to_string, rename, write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -169,7 +170,7 @@ pub enum EntryState {
 }
 
 pub fn state(wm_class: &str, max_age: Option<Duration>) -> Result<EntryState, Error> {
-    let Ok(body) = read_to_string(entry_path(wm_class)?) else {
+    let Some(body) = read_optional(&entry_path(wm_class)?)? else {
         return Ok(EntryState::Missing);
     };
 
@@ -236,8 +237,12 @@ pub struct Generated {
 pub fn generated_entries() -> Result<Vec<Generated>, Error> {
     let mut generated = Vec::new();
 
-    let Ok(files) = read_dir(applications_dir()?) else {
-        return Ok(generated);
+    let dir = applications_dir()?;
+
+    let files = match read_dir(&dir) {
+        Ok(files) => files,
+        Err(source) if source.kind() == ErrorKind::NotFound => return Ok(generated),
+        Err(source) => return Err(Error::Read { path: dir, source }),
     };
 
     for file in files.flatten() {
@@ -247,7 +252,7 @@ pub fn generated_entries() -> Result<Vec<Generated>, Error> {
             continue;
         }
 
-        let Ok(body) = read_to_string(&path) else {
+        let Some(body) = read_optional(&path)? else {
             continue;
         };
 
@@ -287,87 +292,148 @@ fn is_ours(body: &str) -> bool {
 }
 
 pub struct Index {
-    ids: HashSet<String>,
-    startup_classes: HashSet<String>,
     dirs: Vec<PathBuf>,
     stamps: Vec<Option<SystemTime>>,
+    files: HashMap<PathBuf, Known>,
+}
+
+struct Known {
+    modified: Option<SystemTime>,
+    id: String,
+    startup: Option<String>,
 }
 
 impl Index {
-    pub fn load() -> Self {
+    pub fn load() -> Result<Self, Error> {
         let mut index = Self {
-            ids: HashSet::new(),
-            startup_classes: HashSet::new(),
-            dirs: application_dirs().unwrap_or_default(),
+            dirs: application_dirs()?,
             stamps: Vec::new(),
+            files: HashMap::new(),
         };
 
-        index.stamps = index.directory_stamps();
-        index.rescan();
+        index.refresh()?;
 
-        index
+        Ok(index)
     }
 
-    pub fn covers(&mut self, wm_class: &str) -> bool {
-        self.refresh();
+    pub fn covers(&mut self, wm_class: &str) -> Result<bool, Error> {
+        self.refresh()?;
 
         let needle = wm_class.to_ascii_lowercase();
 
-        self.ids.contains(&needle) || self.startup_classes.contains(&needle)
+        Ok(self
+            .files
+            .values()
+            .any(|known| known.id == needle || known.startup.as_deref() == Some(needle.as_str())))
     }
 
-    fn refresh(&mut self) {
+    fn refresh(&mut self) -> Result<(), Error> {
         let stamps = self.directory_stamps();
 
         if stamps == self.stamps {
-            return;
+            return Ok(());
         }
 
         self.stamps = stamps;
-        self.rescan();
+
+        self.rescan()
     }
 
     fn directory_stamps(&self) -> Vec<Option<SystemTime>> {
         self.dirs.iter().map(|dir| modified(dir)).collect()
     }
 
-    fn rescan(&mut self) {
-        self.ids.clear();
-        self.startup_classes.clear();
+    fn rescan(&mut self) -> Result<(), Error> {
+        let mut seen = HashSet::new();
 
         for dir in &self.dirs {
-            let Ok(entries) = read_dir(dir) else {
-                continue;
+            let files = match read_dir(dir) {
+                Ok(files) => files,
+                Err(source) if source.kind() == ErrorKind::NotFound => continue,
+                Err(source) => {
+                    return Err(Error::Read {
+                        path: dir.clone(),
+                        source,
+                    });
+                }
             };
 
-            for entry in entries.flatten() {
-                let path = entry.path();
+            for file in files {
+                let file = file.map_err(|source| Error::Read {
+                    path: dir.clone(),
+                    source,
+                })?;
+                let path = file.path();
 
                 if path.extension().and_then(|ext| ext.to_str()) != Some("desktop") {
                     continue;
                 }
 
-                let Ok(body) = read_to_string(&path) else {
+                seen.insert(path.clone());
+
+                let modified = file
+                    .metadata()
+                    .map_err(|source| Error::Read {
+                        path: path.clone(),
+                        source,
+                    })?
+                    .modified()
+                    .ok();
+
+                if self
+                    .files
+                    .get(&path)
+                    .is_some_and(|known| known.modified == modified)
+                {
+                    continue;
+                }
+
+                let Some(body) = read_optional(&path)? else {
+                    self.files.remove(&path);
                     continue;
                 };
 
                 if is_ours(&body) {
+                    self.files.remove(&path);
                     continue;
                 }
 
-                if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
-                    self.ids.insert(stem.to_ascii_lowercase());
-                }
+                let id = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
 
-                for value in body
+                let startup = body
                     .lines()
-                    .filter_map(|line| line.strip_prefix("StartupWMClass="))
-                {
-                    self.startup_classes
-                        .insert(value.trim().to_ascii_lowercase());
-                }
+                    .find_map(|line| line.strip_prefix("StartupWMClass="))
+                    .map(|value| value.trim().to_ascii_lowercase());
+
+                self.files.insert(
+                    path,
+                    Known {
+                        modified,
+                        id,
+                        startup,
+                    },
+                );
             }
         }
+
+        self.files.retain(|path, _| seen.contains(path));
+
+        Ok(())
+    }
+}
+
+fn read_optional(path: &Path) -> Result<Option<String>, Error> {
+    match read_to_string(path) {
+        Ok(body) => Ok(Some(body)),
+        Err(source) if source.kind() == ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::Read {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
 }
 

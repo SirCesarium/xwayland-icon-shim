@@ -10,7 +10,7 @@ pub fn sync(class: Option<String>, force: bool) -> Result<(), Error> {
 
     let options = Options { class, force };
 
-    let synced = sync::all(&conn, root, &mut Index::load(), &config, &options)?;
+    let synced = sync::all(&conn, root, &mut Index::load()?, &config, &options)?;
 
     println!("Synced {synced} windows");
 

@@ -39,7 +39,7 @@ pub fn window(
         return Ok(None);
     }
 
-    if index.covers(&wm_class.class) {
+    if index.covers(&wm_class.class)? {
         return Ok(None);
     }
 
