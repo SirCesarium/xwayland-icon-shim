@@ -13,6 +13,6 @@ pub fn dispatch(cli: Cli) -> Result<(), Error> {
         Command::Install => install::install(),
         Command::List => list::list(),
         Command::Run => run::run(),
-        Command::Sync => sync::sync(),
+        Command::Sync { class, force } => sync::sync(class, force),
     }
 }

@@ -5,7 +5,7 @@ use crate::errors::Error;
 
 mod windows;
 
-pub use windows::{Icon, client_list, icon, wm_class};
+pub use windows::{Icon, WmClass, client_list, icon, wm_class};
 
 pub fn open() -> Result<(RustConnection, Window), Error> {
     let (conn, screen_num) = connect(None)?;

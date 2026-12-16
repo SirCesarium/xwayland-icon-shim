@@ -22,5 +22,11 @@ pub enum Command {
     Run,
 
     #[command(about = "Generate desktop entries for open windows")]
-    Sync,
+    Sync {
+        #[arg(long, value_name = "WM_CLASS")]
+        class: Option<String>,
+
+        #[arg(long)]
+        force: bool,
+    },
 }

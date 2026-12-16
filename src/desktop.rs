@@ -11,11 +11,12 @@ const MARKER: &str = "X-XWAYLAND-ICON-SHIM";
 const GENERATED: &str = "X-XWAYLAND-ICON-SHIM-GENERATED";
 const CHECKSUM: &str = "X-XWAYLAND-ICON-SHIM-CHECKSUM";
 
-pub fn write_entry(
-    wm_class: &str,
-    icon: &Path,
-    max_age: Option<Duration>,
-) -> Result<PathBuf, Error> {
+pub struct Policy {
+    pub max_age: Option<Duration>,
+    pub force: bool,
+}
+
+pub fn write_entry(wm_class: &str, icon: &Path, policy: &Policy) -> Result<PathBuf, Error> {
     if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
         return Err(Error::InvalidWmClass(wm_class.to_owned()));
     }
@@ -39,7 +40,7 @@ pub fn write_entry(
     if let Ok(existing) = read_to_string(&target) {
         let identical = without_generated(&existing) == without_generated(&body);
 
-        if identical && !expired(&existing, max_age) {
+        if identical && !policy.force && !expired(&existing, policy.max_age) {
             return Ok(target);
         }
 

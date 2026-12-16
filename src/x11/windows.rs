@@ -47,6 +47,14 @@ pub struct WmClass {
     pub class: String,
 }
 
+impl WmClass {
+    pub fn matches(&self, needle: &str) -> bool {
+        let needle = needle.trim();
+
+        self.instance.eq_ignore_ascii_case(needle) || self.class.eq_ignore_ascii_case(needle)
+    }
+}
+
 pub fn wm_class(conn: &RustConnection, win: Window) -> Result<Option<WmClass>, Error> {
     let reply = conn
         .get_property(

@@ -1,3 +1,6 @@
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -8,7 +11,11 @@ use x11rb::rust_connection::RustConnection;
 use crate::config::Config;
 use crate::desktop::Index;
 use crate::errors::{Error, describe};
+use crate::sync::Options;
 use crate::{log, sync, x11};
+
+const SWEEP: Duration = Duration::from_secs(3_600);
+const IDLE: Duration = Duration::from_millis(200);
 
 pub fn run() -> Result<(), Error> {
     let config = Config::load()?;
@@ -27,22 +34,41 @@ pub fn run() -> Result<(), Error> {
     let wm_class_atom = conn.intern_atom(false, b"WM_CLASS")?.reply()?.atom;
 
     let mut index = Index::load();
+    let options = Options {
+        class: None,
+        force: false,
+    };
 
     warn(
         "syncing open windows",
-        sync::all(&conn, root, &mut index, &config).map(drop),
+        sync::all(&conn, root, &mut index, &config, &options).map(drop),
     );
 
     log::info(format_args!("watching for XWayland windows"));
 
+    let mut next_sweep = Instant::now() + SWEEP;
+
     loop {
-        let event = conn.wait_for_event()?;
+        if Instant::now() >= next_sweep {
+            log::debug(format_args!("sweeping open windows"));
+
+            let result = sync::all(&conn, root, &mut index, &config, &options).map(drop);
+
+            warn("sweeping open windows", result);
+
+            next_sweep = Instant::now() + SWEEP;
+        }
+
+        let Some(event) = conn.poll_for_event()? else {
+            sleep(IDLE);
+            continue;
+        };
 
         match event {
             Event::CreateNotify(event) => {
                 log::debug(format_args!("created window {:#x}", event.window));
 
-                let result = created(&conn, &event, &mut index, &config);
+                let result = created(&conn, &event, &mut index, &config, &options);
 
                 warn("handling new window", result);
             }
@@ -57,7 +83,8 @@ pub fn run() -> Result<(), Error> {
 
                 log::debug(format_args!("{atom} changed on {:#x}", event.window));
 
-                let result = sync::window(&conn, event.window, &mut index, &config).map(drop);
+                let result =
+                    sync::window(&conn, event.window, &mut index, &config, &options).map(drop);
 
                 warn("handling property change", result);
             }
@@ -71,6 +98,7 @@ fn created(
     event: &CreateNotifyEvent,
     index: &mut Index,
     config: &Config,
+    options: &Options,
 ) -> Result<(), Error> {
     if event.override_redirect {
         return Ok(());
@@ -82,7 +110,7 @@ fn created(
     )?
     .check()?;
 
-    sync::window(conn, event.window, index, config).map(drop)
+    sync::window(conn, event.window, index, config, options).map(drop)
 }
 
 fn warn<T>(what: &str, result: Result<T, Error>) {
