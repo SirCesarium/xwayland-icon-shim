@@ -118,6 +118,65 @@ pub fn icons_dir() -> Result<PathBuf, Error> {
     Ok(data_dir()?.join("xwayland-icon-shim").join("icons"))
 }
 
+pub struct Generated {
+    pub class: String,
+    pub icon: PathBuf,
+    pub path: PathBuf,
+}
+
+pub fn generated_entries() -> Result<Vec<Generated>, Error> {
+    let mut generated = Vec::new();
+
+    let Ok(files) = read_dir(applications_dir()?) else {
+        return Ok(generated);
+    };
+
+    for file in files.flatten() {
+        let path = file.path();
+
+        if path.extension().and_then(|ext| ext.to_str()) != Some("desktop") {
+            continue;
+        }
+
+        let Ok(body) = read_to_string(&path) else {
+            continue;
+        };
+
+        if !is_ours(&body) {
+            continue;
+        }
+
+        let class = body
+            .lines()
+            .find_map(|line| line.strip_prefix("StartupWMClass="))
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned();
+
+        let icon = body
+            .lines()
+            .find_map(|line| line.strip_prefix("Icon="))
+            .map(str::trim)
+            .unwrap_or_default();
+
+        generated.push(Generated {
+            class,
+            icon: PathBuf::from(icon),
+            path,
+        });
+    }
+
+    generated.sort_by_cached_key(|entry| entry.class.to_lowercase());
+
+    Ok(generated)
+}
+
+fn is_ours(body: &str) -> bool {
+    let marker = format!("{MARKER}=1");
+
+    body.lines().any(|line| line.trim() == marker)
+}
+
 pub struct Index {
     ids: HashSet<String>,
     startup_classes: HashSet<String>,
@@ -183,10 +242,7 @@ impl Index {
                     continue;
                 };
 
-                if body
-                    .lines()
-                    .any(|line| line.trim() == format!("{MARKER}=1"))
-                {
+                if is_ours(&body) {
                     continue;
                 }
 
