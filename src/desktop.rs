@@ -22,11 +22,7 @@ pub fn write_entry(dir: &Path, wm_class: &str, icon: &Path) -> Result<Option<Pat
     write_inner(dir, wm_class, &icon.to_string_lossy())
 }
 
-pub fn write_named_entry(
-    dir: &Path,
-    wm_class: &str,
-    icon: &str,
-) -> Result<Option<PathBuf>, Error> {
+pub fn write_named_entry(dir: &Path, wm_class: &str, icon: &str) -> Result<Option<PathBuf>, Error> {
     if icon.is_empty() || icon.chars().any(char::is_control) {
         return Err(Error::InvalidIconName(icon.to_owned()));
     }
@@ -70,7 +66,7 @@ fn write_inner(dir: &Path, wm_class: &str, icon: &str) -> Result<Option<PathBuf>
 }
 
 pub fn entry_icon(dir: &Path, wm_class: &str) -> Result<Option<String>, Error> {
-    let Some(body) = read_optional(&entry_path(dir, wm_class)?)? else {
+    let Some(body) = read_optional(&entry_path(dir, wm_class))? else {
         return Ok(None);
     };
 
@@ -85,8 +81,8 @@ fn contents(wm_class: &str, icon: &str) -> String {
     let icon = escape(icon);
     let generated_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .as_secs();
 
     let body = format!(
         "[Desktop Entry]\n\
@@ -196,14 +192,14 @@ fn expired(body: &str, max_age: Option<Duration>) -> bool {
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .as_secs();
 
     now.saturating_sub(generated) > max_age.as_secs()
 }
 
-pub fn entry_path(dir: &Path, wm_class: &str) -> Result<PathBuf, Error> {
-    Ok(dir.join(entry_name(wm_class)))
+pub fn entry_path(dir: &Path, wm_class: &str) -> PathBuf {
+    dir.join(entry_name(wm_class))
 }
 
 fn entry_name(wm_class: &str) -> String {
@@ -219,7 +215,7 @@ pub enum EntryState {
 }
 
 pub fn state(dir: &Path, wm_class: &str, max_age: Option<Duration>) -> Result<EntryState, Error> {
-    let Some(body) = read_optional(&entry_path(dir, wm_class)?)? else {
+    let Some(body) = read_optional(&entry_path(dir, wm_class))? else {
         return Ok(EntryState::Missing);
     };
 
@@ -315,14 +311,12 @@ pub fn generated_entries(dir: &Path) -> Result<Vec<Generated>, Error> {
         let class = body
             .lines()
             .find_map(|line| line.strip_prefix("StartupWMClass="))
-            .map(|value| unescape(value.trim()))
-            .unwrap_or_default();
+            .map_or_else(String::new, |value| unescape(value.trim()));
 
         let icon = body
             .lines()
             .find_map(|line| line.strip_prefix("Icon="))
-            .map(str::trim)
-            .unwrap_or_default();
+            .map_or("", str::trim);
 
         generated.push(Generated {
             class,
@@ -485,6 +479,8 @@ pub fn application_dirs() -> Result<Vec<PathBuf>, Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use std::fs::{
         Permissions, metadata, read_dir, read_to_string, remove_file, set_permissions, write,
     };
@@ -702,7 +698,7 @@ mod tests {
 
         assert!(expired(
             &without(&body, GENERATED),
-            Some(Duration::from_secs(86_400))
+            Some(Duration::from_secs(24 * 60 * 60))
         ));
 
         let garbage = body.lines().map(|line| {
@@ -722,7 +718,7 @@ mod tests {
     #[test]
     fn state_separates_the_four_kinds_of_entry() {
         let dir = TempDir::new();
-        let day = Duration::from_secs(86_400);
+        let day = Duration::from_secs(24 * 60 * 60);
 
         assert_eq!(
             state(dir.path(), "ShimTest", None).unwrap(),

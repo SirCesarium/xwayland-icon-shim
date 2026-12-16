@@ -60,6 +60,8 @@ fn encode(icon: &Icon) -> Result<Vec<u8>, EncodingError> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use std::fs::{metadata, read};
     use std::io::Cursor;
     use std::path::Path;

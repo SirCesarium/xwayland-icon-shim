@@ -42,7 +42,7 @@ pub fn sync_window(
     }
 
     let applications = desktop::applications_dir()?;
-    let alias = aliases.icon_for(&wm_class.class, &wm_class.instance).flatten();
+    let alias = aliases.icon_for(&wm_class.class, &wm_class.instance);
 
     if !options.force {
         let state = desktop::state(&applications, &wm_class.class, config.max_age())?;

@@ -1,3 +1,5 @@
+//! Generates hidden desktop entries with real icons for `XWayland` windows.
+
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -19,6 +21,7 @@ mod x11;
 mod xdg;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod test_support;
 
 fn main() -> ExitCode {

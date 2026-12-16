@@ -52,11 +52,10 @@ impl Aliases {
     }
 
     fn parse(path: &Path, body: &str) -> Result<Self, Error> {
-        let raw: BTreeMap<String, toml::Value> =
-            from_str(body).map_err(|source| Error::Parse {
-                path: path.to_path_buf(),
-                source,
-            })?;
+        let raw: BTreeMap<String, toml::Value> = from_str(body).map_err(|source| Error::Parse {
+            path: path.to_path_buf(),
+            source,
+        })?;
 
         let mut entries = Vec::with_capacity(raw.len());
 
@@ -95,16 +94,14 @@ impl Aliases {
         Ok(Self { entries })
     }
 
-    pub fn icon_for(&self, class: &str, instance: &str) -> Option<Option<&str>> {
+    pub fn icon_for(&self, class: &str, instance: &str) -> Option<&str> {
         let class = class.trim();
         let instance = instance.trim();
 
         self.entries
             .iter()
-            .find(|(pattern, _)| {
-                glob_matches(pattern, class) || glob_matches(pattern, instance)
-            })
-            .map(|(_, icon)| icon.as_deref())
+            .find(|(pattern, _)| glob_matches(pattern, class) || glob_matches(pattern, instance))
+            .and_then(|(_, icon)| icon.as_deref())
     }
 }
 
@@ -121,7 +118,12 @@ fn tokens(pattern: &str) -> Vec<Token> {
     while let Some(ch) = chars.next() {
         match ch {
             '\\' => tokens.push(Token::Literal(
-                chars.next().unwrap_or('\\').to_lowercase().next().unwrap_or('\\'),
+                chars
+                    .next()
+                    .unwrap_or('\\')
+                    .to_lowercase()
+                    .next()
+                    .unwrap_or('\\'),
             )),
             '*' => tokens.push(Token::Star),
             '?' => tokens.push(Token::Any),
@@ -213,6 +215,8 @@ fn write_template(path: &PathBuf) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use std::fs::read_to_string;
     use std::path::Path;
 
@@ -228,22 +232,13 @@ mod tests {
     fn matches_exact_and_wildcard_classes() {
         let aliases = parse("\"minecraft*\" = \"minecraft\"\n\"example*\" = \"example-icon\"\n");
 
-        assert_eq!(
-            aliases.icon_for("Minecraft 1.21.1", "x"),
-            Some(Some("minecraft"))
-        );
+        assert_eq!(aliases.icon_for("Minecraft 1.21.1", "x"), Some("minecraft"));
         assert_eq!(
             aliases.icon_for("minecraft", "minecraft"),
-            Some(Some("minecraft"))
+            Some("minecraft")
         );
-        assert_eq!(
-            aliases.icon_for("Example", "example"),
-            Some(Some("example-icon"))
-        );
-        assert_eq!(
-            aliases.icon_for("EXAMPLE.EXE", "x"),
-            Some(Some("example-icon"))
-        );
+        assert_eq!(aliases.icon_for("Example", "example"), Some("example-icon"));
+        assert_eq!(aliases.icon_for("EXAMPLE.EXE", "x"), Some("example-icon"));
         assert_eq!(aliases.icon_for("Other", "Other"), None);
     }
 
@@ -265,16 +260,10 @@ mod tests {
             "\"*\" = \"generic\"\n\"mine*\" = \"broad\"\n\"minecraft*\" = \"minecraft\"\n\"minecraft 1.21.1\" = \"exact\"\n",
         );
 
-        assert_eq!(
-            aliases.icon_for("Minecraft 1.21.1", "x"),
-            Some(Some("exact"))
-        );
-        assert_eq!(
-            aliases.icon_for("Minecraft 1.20", "x"),
-            Some(Some("minecraft"))
-        );
-        assert_eq!(aliases.icon_for("mineral", "x"), Some(Some("broad")));
-        assert_eq!(aliases.icon_for("other", "x"), Some(Some("generic")));
+        assert_eq!(aliases.icon_for("Minecraft 1.21.1", "x"), Some("exact"));
+        assert_eq!(aliases.icon_for("Minecraft 1.20", "x"), Some("minecraft"));
+        assert_eq!(aliases.icon_for("mineral", "x"), Some("broad"));
+        assert_eq!(aliases.icon_for("other", "x"), Some("generic"));
     }
 
     #[test]
@@ -283,7 +272,7 @@ mod tests {
 
         assert_eq!(
             aliases.icon_for("Minecraft", "minecraft 1.21.1"),
-            Some(Some("minecraft"))
+            Some("minecraft")
         );
     }
 
@@ -325,21 +314,19 @@ mod tests {
 
     #[test]
     fn false_opts_out_for_every_version() {
-        let aliases = parse(
-            "\"minecraft*\" = \"minecraft\"\n'Minecraft\\* *' = false\n",
-        );
+        let aliases = parse("\"minecraft*\" = \"minecraft\"\n'Minecraft\\* *' = false\n");
 
         assert_eq!(
             aliases.icon_for("Minecraft* 1.21.1", "Minecraft* 1.21.1"),
-            Some(None)
+            None
         );
         assert_eq!(
             aliases.icon_for("Minecraft* 1.21.2", "Minecraft* 1.21.2"),
-            Some(None)
+            None
         );
         assert_eq!(
             aliases.icon_for("Minecraft 1.21.1", "Minecraft 1.21.1"),
-            Some(Some("minecraft"))
+            Some("minecraft")
         );
     }
 

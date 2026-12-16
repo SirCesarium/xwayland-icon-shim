@@ -118,11 +118,13 @@ fn largest_icon(values: impl Iterator<Item = u32>) -> Option<Icon> {
     let mut cursor = 0;
 
     while cursor + 2 <= values.len() {
-        let width = values[cursor] as usize;
-        let height = values[cursor + 1] as usize;
+        let width = values[cursor];
+        let height = values[cursor + 1];
         let start = cursor + 2;
 
-        let count = width.checked_mul(height)?;
+        let count = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?;
 
         if width == 0 || height == 0 || count > MAX_ICON_PIXELS {
             break;
@@ -139,8 +141,8 @@ fn largest_icon(values: impl Iterator<Item = u32>) -> Option<Icon> {
 
         if bigger {
             best = Some(Icon {
-                width: width as u32,
-                height: height as u32,
+                width,
+                height,
                 pixels: values[start..end].to_vec(),
             });
         }
@@ -165,6 +167,10 @@ fn is_gone(err: &ReplyError) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::iter::empty;
+
     use super::{MAX_ICON_PIXELS, WmClass, largest_icon};
 
     fn values(width: u32, height: u32, pixels: usize) -> Vec<u32> {
@@ -208,7 +214,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_and_degenerate_icons() {
-        assert!(largest_icon(std::iter::empty()).is_none());
+        assert!(largest_icon(empty()).is_none());
         assert!(largest_icon([16].into_iter()).is_none());
         assert!(largest_icon(values(0, 16, 0).into_iter()).is_none());
         assert!(largest_icon(values(16, 0, 0).into_iter()).is_none());

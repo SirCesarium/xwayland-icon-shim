@@ -111,6 +111,8 @@ fn write_template(path: &PathBuf) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use std::fs::read_to_string;
     use std::time::Duration;
 
@@ -125,8 +127,11 @@ mod tests {
 
         assert_eq!(config.ttl_days, 30);
         assert_eq!(config.log_level, LogLevel::Info);
-        assert!(config.ignore.is_empty());
-        assert_eq!(config.max_age(), Some(Duration::from_secs(30 * 86_400)));
+        assert_eq!(config.ignore, [] as [String; 0]);
+        assert_eq!(
+            config.max_age(),
+            Some(Duration::from_secs(30 * 24 * 60 * 60))
+        );
     }
 
     #[test]
@@ -178,7 +183,7 @@ mod tests {
         let day: Config = from_str("ttl_days = 1").unwrap();
 
         assert_eq!(never.max_age(), None);
-        assert_eq!(day.max_age(), Some(Duration::from_secs(86_400)));
+        assert_eq!(day.max_age(), Some(Duration::from_secs(24 * 60 * 60)));
     }
 
     #[test]

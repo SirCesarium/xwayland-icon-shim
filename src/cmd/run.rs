@@ -2,6 +2,7 @@ use std::fs::metadata;
 use std::io::{Error as IoError, ErrorKind};
 use std::os::fd::AsRawFd;
 use std::path::Path;
+use std::ptr::from_mut;
 use std::time::{Duration, Instant, SystemTime};
 
 use libc::{POLLIN, poll, pollfd};
@@ -12,8 +13,8 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::aliases::Aliases;
-use crate::config::Config;
+use crate::aliases::{self, Aliases};
+use crate::config::{self, Config};
 use crate::desktop::{self, Index};
 use crate::errors::{Error, describe};
 use crate::shim::Options;
@@ -77,7 +78,8 @@ pub fn run() -> Result<(), Error> {
         if now >= next_sweep {
             log::debug(format_args!("sweeping open windows"));
 
-            let result = shim::sync_all(&conn, root, &mut index, &config, &aliases, &options).map(drop);
+            let result =
+                shim::sync_all(&conn, root, &mut index, &config, &aliases, &options).map(drop);
 
             warn("sweeping open windows", result);
 
@@ -114,8 +116,8 @@ struct Stamps {
 impl Stamps {
     fn read() -> Result<Self, Error> {
         Ok(Self {
-            config: stamp(&crate::config::path()?)?,
-            aliases: stamp(&crate::aliases::path()?)?,
+            config: stamp(&config::path()?)?,
+            aliases: stamp(&aliases::path()?)?,
         })
     }
 }
@@ -163,11 +165,11 @@ fn wait(conn: &RustConnection, timeout: Duration) -> Result<(), Error> {
         revents: 0,
     };
 
-    let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
+    let millis = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
 
     // SAFETY: poll only reads the single pollfd we own and writes back its
     // revents, both alive for the whole call, and the count matches the slice.
-    let ready = unsafe { poll(&mut fd, 1, millis) };
+    let ready = unsafe { poll(from_mut(&mut fd), 1, millis) };
 
     if ready >= 0 {
         return Ok(());
@@ -182,6 +184,7 @@ fn wait(conn: &RustConnection, timeout: Duration) -> Result<(), Error> {
     Err(Error::Poll(err))
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn handle(
     conn: &RustConnection,
     event: Event,
@@ -255,6 +258,8 @@ fn warn<T>(what: &str, result: Result<T, Error>) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use std::fs::write;
     use std::path::Path;
 
@@ -278,6 +283,6 @@ mod tests {
 
         assert_ne!(first, second);
         assert_eq!(second.unwrap().1, 2);
-        assert_eq!(stamp(&Path::new("/nonexistent/x")).unwrap(), None);
+        assert_eq!(stamp(Path::new("/nonexistent/x")).unwrap(), None);
     }
 }

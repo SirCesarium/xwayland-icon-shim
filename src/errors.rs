@@ -1,4 +1,5 @@
 use std::error::Error as StdError;
+use std::fmt::Write as _;
 use std::io::Error as IoError;
 use std::path::PathBuf;
 
@@ -82,7 +83,7 @@ pub fn describe(err: &dyn StdError) -> String {
     let mut source = err.source();
 
     while let Some(cause) = source {
-        described.push_str(&format!("\n  caused by: {cause}"));
+        let _ = write!(described, "\n  caused by: {cause}");
         source = cause.source();
     }
 
@@ -91,6 +92,8 @@ pub fn describe(err: &dyn StdError) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use std::io::Error as IoError;
     use std::io::ErrorKind;
     use std::path::PathBuf;

@@ -2,12 +2,31 @@
 name = "xwayland-icon-shim"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Give XWayland apps their real icon on Wayland panels"
+license = "MIT"
+repository = "https://github.com/SirCesarium/xwayland-icon-shim"
+readme = "README.md"
+keywords = ["wayland", "xwayland", "icon", "desktop-entry", "gnome"]
+categories = ["command-line-utilities", "os"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-libc = "0.2.191"
+libc = "0.2"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "1.2"
 x11rb = "0.14"
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+absolute_paths = "deny"
+fn_params_excessive_bools = "allow"
+too_many_lines = "allow"
+too_many_arguments = "allow"

@@ -14,9 +14,7 @@ pub fn list() -> Result<(), Error> {
         println!(
             "  0x{:x} - {}",
             win,
-            wm_class
-                .map(|c| c.instance)
-                .unwrap_or_else(|| "Unnamed".into())
+            wm_class.map_or_else(|| "Unnamed".into(), |c| c.instance)
         );
     }
 
