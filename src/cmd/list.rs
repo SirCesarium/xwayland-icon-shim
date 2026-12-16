@@ -2,7 +2,7 @@ use crate::errors::Error;
 use crate::x11;
 
 pub fn list() -> Result<(), Error> {
-    let (conn, root) = x11::connect()?;
+    let (conn, root) = x11::open()?;
 
     let windows = x11::client_list(&conn, root)?;
 

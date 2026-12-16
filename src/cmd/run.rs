@@ -5,11 +5,12 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
+use crate::desktop::Index;
 use crate::errors::Error;
 use crate::{sync, x11};
 
 pub fn run() -> Result<(), Error> {
-    let (conn, root) = x11::connect()?;
+    let (conn, root) = x11::open()?;
 
     conn.change_window_attributes(
         root,
@@ -20,7 +21,12 @@ pub fn run() -> Result<(), Error> {
     let icon_atom = conn.intern_atom(false, b"_NET_WM_ICON")?.reply()?.atom;
     let wm_class_atom = conn.intern_atom(false, b"WM_CLASS")?.reply()?.atom;
 
-    catch_up(&conn, root);
+    let mut index = Index::load();
+
+    warn(
+        "syncing open windows",
+        sync::all(&conn, root, &mut index).map(drop),
+    );
 
     eprintln!("watching for XWayland windows");
 
@@ -28,25 +34,26 @@ pub fn run() -> Result<(), Error> {
         let event = conn.wait_for_event()?;
 
         match event {
-            Event::CreateNotify(event) => warn("handling new window", created(&conn, &event)),
+            Event::CreateNotify(event) => {
+                warn("handling new window", created(&conn, &event, &mut index))
+            }
             Event::PropertyNotify(event)
                 if event.atom == icon_atom || event.atom == wm_class_atom =>
             {
-                warn(
-                    "handling property change",
-                    sync::window(&conn, event.window).map(drop),
-                );
+                let result = sync::window(&conn, event.window, &mut index).map(drop);
+
+                warn("handling property change", result);
             }
             _ => {}
         }
     }
 }
 
-fn catch_up(conn: &RustConnection, root: u32) {
-    warn("syncing open windows", sync::all(conn, root).map(drop));
-}
-
-fn created(conn: &RustConnection, event: &CreateNotifyEvent) -> Result<(), Error> {
+fn created(
+    conn: &RustConnection,
+    event: &CreateNotifyEvent,
+    index: &mut Index,
+) -> Result<(), Error> {
     if event.override_redirect {
         return Ok(());
     }
@@ -57,7 +64,7 @@ fn created(conn: &RustConnection, event: &CreateNotifyEvent) -> Result<(), Error
     )?
     .check()?;
 
-    sync::window(conn, event.window).map(drop)
+    sync::window(conn, event.window, index).map(drop)
 }
 
 fn warn<T>(what: &str, result: Result<T, Error>) {

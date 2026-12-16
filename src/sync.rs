@@ -2,15 +2,20 @@ use std::path::PathBuf;
 
 use x11rb::{protocol::xproto::Window, rust_connection::RustConnection};
 
+use crate::desktop::Index;
 use crate::errors::Error;
 use crate::{desktop, png, x11};
 
-pub fn window(conn: &RustConnection, win: Window) -> Result<Option<PathBuf>, Error> {
+pub fn window(
+    conn: &RustConnection,
+    win: Window,
+    index: &mut Index,
+) -> Result<Option<PathBuf>, Error> {
     let Some(wm_class) = x11::wm_class(conn, win)? else {
         return Ok(None);
     };
 
-    if desktop::has_match(&wm_class.class)? {
+    if index.covers(&wm_class.class) {
         return Ok(None);
     }
 
@@ -30,11 +35,11 @@ pub fn window(conn: &RustConnection, win: Window) -> Result<Option<PathBuf>, Err
     Ok(Some(desktop::write_entry(&wm_class.class, &icon_path)?))
 }
 
-pub fn all(conn: &RustConnection, root: Window) -> Result<usize, Error> {
+pub fn all(conn: &RustConnection, root: Window, index: &mut Index) -> Result<usize, Error> {
     let mut synced = 0;
 
     for win in x11::client_list(conn, root)? {
-        if window(conn, win)?.is_some() {
+        if window(conn, win, index)?.is_some() {
             synced += 1;
         }
     }

@@ -1,11 +1,13 @@
+use std::collections::HashSet;
 use std::env;
-use std::fs::{create_dir_all, read_dir, read_to_string, rename, write};
+use std::fs::{create_dir_all, metadata, read_dir, read_to_string, rename, write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::errors::Error;
 
 const MARKER: &str = "X-XWAYLAND-ICON-SHIM";
+const GENERATED: &str = "X-XWAYLAND-ICON-SHIM-GENERATED";
 
 pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
     if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
@@ -26,7 +28,15 @@ pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
     let target = dir.join(&name);
     let temp = dir.join(format!(".{name}.tmp"));
 
-    write(&temp, contents(wm_class, icon)).map_err(|source| Error::Write {
+    let body = contents(wm_class, icon);
+
+    if let Ok(existing) = read_to_string(&target)
+        && without_stamp(&existing) == without_stamp(&body)
+    {
+        return Ok(target);
+    }
+
+    write(&temp, body).map_err(|source| Error::Write {
         path: temp.clone(),
         source,
     })?;
@@ -54,8 +64,15 @@ fn contents(wm_class: &str, icon: &Path) -> String {
          StartupWMClass={wm_class}\n\
          NoDisplay=true\n\
          {MARKER}=1\n\
-         {MARKER}-GENERATED={generated_at}\n"
+         {GENERATED}={generated_at}\n"
     )
+}
+
+fn without_stamp(body: &str) -> String {
+    body.lines()
+        .filter(|line| !line.trim_start().starts_with(GENERATED))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn applications_dir() -> Result<PathBuf, Error> {
@@ -101,49 +118,96 @@ pub fn icons_dir() -> Result<PathBuf, Error> {
     Ok(data_dir()?.join("xwayland-icon-shim").join("icons"))
 }
 
-pub fn has_match(wm_class: &str) -> Result<bool, Error> {
-    let needle = wm_class.to_ascii_lowercase();
+pub struct Index {
+    ids: HashSet<String>,
+    startup_classes: HashSet<String>,
+    dirs: Vec<PathBuf>,
+    stamps: Vec<Option<SystemTime>>,
+}
 
-    for dir in application_dirs()? {
-        let Ok(entries) = read_dir(&dir) else {
-            continue;
+impl Index {
+    pub fn load() -> Self {
+        let mut index = Self {
+            ids: HashSet::new(),
+            startup_classes: HashSet::new(),
+            dirs: application_dirs().unwrap_or_default(),
+            stamps: Vec::new(),
         };
 
-        for entry in entries.flatten() {
-            let path = entry.path();
+        index.stamps = index.directory_stamps();
+        index.rescan();
 
-            if path.extension().and_then(|ext| ext.to_str()) != Some("desktop") {
-                continue;
-            }
+        index
+    }
 
-            let Ok(body) = read_to_string(&path) else {
+    pub fn covers(&mut self, wm_class: &str) -> bool {
+        self.refresh();
+
+        let needle = wm_class.to_ascii_lowercase();
+
+        self.ids.contains(&needle) || self.startup_classes.contains(&needle)
+    }
+
+    fn refresh(&mut self) {
+        let stamps = self.directory_stamps();
+
+        if stamps == self.stamps {
+            return;
+        }
+
+        self.stamps = stamps;
+        self.rescan();
+    }
+
+    fn directory_stamps(&self) -> Vec<Option<SystemTime>> {
+        self.dirs.iter().map(|dir| modified(dir)).collect()
+    }
+
+    fn rescan(&mut self) {
+        self.ids.clear();
+        self.startup_classes.clear();
+
+        for dir in &self.dirs {
+            let Ok(entries) = read_dir(dir) else {
                 continue;
             };
 
-            if body
-                .lines()
-                .any(|line| line.trim() == format!("{MARKER}=1"))
-            {
-                continue;
-            }
+            for entry in entries.flatten() {
+                let path = entry.path();
 
-            let id_matches = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .is_some_and(|stem| stem.eq_ignore_ascii_case(&needle));
+                if path.extension().and_then(|ext| ext.to_str()) != Some("desktop") {
+                    continue;
+                }
 
-            let startup_matches = body
-                .lines()
-                .filter_map(|line| line.strip_prefix("StartupWMClass="))
-                .any(|value| value.trim().eq_ignore_ascii_case(&needle));
+                let Ok(body) = read_to_string(&path) else {
+                    continue;
+                };
 
-            if id_matches || startup_matches {
-                return Ok(true);
+                if body
+                    .lines()
+                    .any(|line| line.trim() == format!("{MARKER}=1"))
+                {
+                    continue;
+                }
+
+                if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
+                    self.ids.insert(stem.to_ascii_lowercase());
+                }
+
+                for value in body
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("StartupWMClass="))
+                {
+                    self.startup_classes
+                        .insert(value.trim().to_ascii_lowercase());
+                }
             }
         }
     }
+}
 
-    Ok(false)
+fn modified(dir: &Path) -> Option<SystemTime> {
+    metadata(dir).and_then(|meta| meta.modified()).ok()
 }
 
 fn application_dirs() -> Result<Vec<PathBuf>, Error> {

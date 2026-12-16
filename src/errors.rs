@@ -1,17 +1,20 @@
+use std::io::Error as IoError;
 use std::path::PathBuf;
 
+use png::EncodingError;
 use thiserror::Error;
+use x11rb::errors::{ConnectError, ConnectionError, ReplyError};
 
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("failed to connect to the X11 display")]
-    Connect(#[from] x11rb::errors::ConnectError),
+    Connect(#[from] ConnectError),
 
     #[error("X11 connection failed")]
-    Send(#[from] x11rb::errors::ConnectionError),
+    Send(#[from] ConnectionError),
 
     #[error("X11 request failed")]
-    Request(#[from] x11rb::errors::ReplyError),
+    Request(#[from] ReplyError),
 
     #[error("invalid WM_CLASS: {0:?}")]
     InvalidWmClass(String),
@@ -26,13 +29,13 @@ pub enum Error {
     Write {
         path: PathBuf,
         #[source]
-        source: std::io::Error,
+        source: IoError,
     },
 
     #[error("failed to encode PNG for {}", .path.display())]
     Encode {
         path: PathBuf,
         #[source]
-        source: png::EncodingError,
+        source: EncodingError,
     },
 }
