@@ -130,6 +130,14 @@ fn handle(
 
             warn("handling new window", result);
         }
+        Event::MapNotify(event) if !event.override_redirect => {
+            log::debug(format_args!("mapped window {:#x}", event.window));
+
+            let result =
+                shim::sync_window(conn, event.window, index, config, aliases, options).map(drop);
+
+            warn("handling mapped window", result);
+        }
         Event::PropertyNotify(event) if event.atom == icon_atom || event.atom == wm_class_atom => {
             let atom = if event.atom == icon_atom {
                 "_NET_WM_ICON"
