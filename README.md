@@ -61,6 +61,16 @@ systemctl --user enable --now xwayland-icon-shim
 
 There is no AUR package yet because new AUR account registration is temporarily closed. Until it reopens, Arch Linux users can install from GitHub Releases (tarball), from crates.io with `cargo install xwayland-icon-shim --locked`, or with the install script above.
 
+### Fedora
+
+The package is available from [COPR](https://copr.fedorainfracloud.org/coprs/sircesarium/xwayland-icon-shim/):
+
+```sh
+sudo dnf copr enable sircesarium/xwayland-icon-shim
+sudo dnf install xwayland-icon-shim
+systemctl --user enable --now xwayland-icon-shim
+```
+
 ## Usage
 
 ```sh
