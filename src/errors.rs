@@ -1,10 +1,38 @@
-// use thiserror::Error;
+use std::path::PathBuf;
 
-// #[derive(Debug, thiserror::Error)]
-// pub enum Error {
-    // #[error("Failed to read config file: {0}")]
-    // Config(#[from] ConfigError),
+use thiserror::Error;
 
-    // #[error("Failed to connect to X11 server: {0}")]
-    // X11(#[from] X11Error),
-// }
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("failed to connect to the X11 display")]
+    Connect(#[from] x11rb::errors::ConnectError),
+
+    #[error("X11 connection failed")]
+    Send(#[from] x11rb::errors::ConnectionError),
+
+    #[error("X11 request failed")]
+    Request(#[from] x11rb::errors::ReplyError),
+
+    #[error("invalid WM_CLASS: {0:?}")]
+    InvalidWmClass(String),
+
+    #[error("icon path is not absolute: {}", .0.display())]
+    RelativeIconPath(PathBuf),
+
+    #[error("HOME is not set")]
+    MissingHome,
+
+    #[error("failed to write {}", .path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("failed to encode PNG for {}", .path.display())]
+    Encode {
+        path: PathBuf,
+        #[source]
+        source: png::EncodingError,
+    },
+}
