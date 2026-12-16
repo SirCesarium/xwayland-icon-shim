@@ -10,6 +10,8 @@ use crate::xdg;
 const MARKER: &str = "X-XWAYLAND-ICON-SHIM";
 const GENERATED: &str = "X-XWAYLAND-ICON-SHIM-GENERATED";
 const CHECKSUM: &str = "X-XWAYLAND-ICON-SHIM-CHECKSUM";
+const FORMAT: &str = "X-XWAYLAND-ICON-SHIM-FORMAT";
+const FORMAT_VERSION: u32 = 1;
 
 pub struct Policy {
     pub max_age: Option<Duration>,
@@ -73,10 +75,12 @@ fn contents(wm_class: &str, icon: &Path) -> String {
         "[Desktop Entry]\n\
          Type=Application\n\
          Name={wm_class}\n\
+         Exec=true\n\
          Icon={icon}\n\
          StartupWMClass={wm_class}\n\
          NoDisplay=true\n\
          {MARKER}=1\n\
+         {FORMAT}={FORMAT_VERSION}\n\
          {GENERATED}={generated_at}\n"
     );
 
@@ -116,6 +120,14 @@ fn is_unmodified(body: &str) -> bool {
     };
 
     stored.trim() == checksum(body)
+}
+
+fn format_version(body: &str) -> Option<u32> {
+    let prefix = format!("{FORMAT}=");
+
+    body.lines()
+        .find_map(|line| line.trim().strip_prefix(&prefix))
+        .and_then(|value| value.trim().parse().ok())
 }
 
 fn expired(body: &str, max_age: Option<Duration>) -> bool {
@@ -165,7 +177,7 @@ pub fn state(wm_class: &str, max_age: Option<Duration>) -> Result<EntryState, Er
         return Ok(EntryState::Blocked);
     }
 
-    if expired(&body, max_age) {
+    if format_version(&body) != Some(FORMAT_VERSION) || expired(&body, max_age) {
         return Ok(EntryState::Stale);
     }
 
