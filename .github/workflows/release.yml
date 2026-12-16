@@ -44,8 +44,10 @@ jobs:
             exit 1
           fi
 
-      - name: Install packaging tools
-        run: cargo install cargo-deb cargo-generate-rpm --locked
+      - name: Ensure packaging tools
+        run: |
+          command -v cargo-deb >/dev/null || cargo install --locked cargo-deb
+          command -v cargo-generate-rpm >/dev/null || cargo install --locked cargo-generate-rpm
 
       - name: Build
         run: cargo build --release --locked
