@@ -7,6 +7,6 @@ pub struct Cli {
 
 #[derive(clap::Subcommand)]
 pub enum Command {
-    #[command(about = "Fix Xwayland icons")]
-    Fix,
+    #[command(about = "List XWayland windows")]
+    List,
 }
