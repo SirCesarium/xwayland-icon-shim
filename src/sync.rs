@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use x11rb::{protocol::xproto::Window, rust_connection::RustConnection};
 
 use crate::config::Config;
-use crate::desktop::{Index, Policy};
+use crate::desktop::{EntryState, Index, Policy};
 use crate::errors::Error;
 use crate::{desktop, png, x11};
 
@@ -43,6 +43,19 @@ pub fn window(
         return Ok(None);
     }
 
+    let policy = Policy {
+        max_age: config.max_age(),
+        force: options.force,
+    };
+
+    if !policy.force {
+        let state = desktop::state(&wm_class.class, policy.max_age)?;
+
+        if matches!(state, EntryState::Current | EntryState::Blocked) {
+            return Ok(None);
+        }
+    }
+
     let Some(icon) = x11::icon(conn, win)? else {
         return Ok(None);
     };
@@ -55,11 +68,6 @@ pub fn window(
     ));
 
     png::write(&icon_path, &icon)?;
-
-    let policy = Policy {
-        max_age: config.max_age(),
-        force: options.force,
-    };
 
     Ok(Some(desktop::write_entry(
         &wm_class.class,

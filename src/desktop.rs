@@ -31,7 +31,7 @@ pub fn write_entry(wm_class: &str, icon: &Path, policy: &Policy) -> Result<PathB
         source,
     })?;
 
-    let name = format!("xwayland-icon-shim-{}.desktop", entry_id(wm_class));
+    let name = entry_name(wm_class);
     let target = dir.join(&name);
     let temp = dir.join(format!(".{name}.tmp"));
 
@@ -139,6 +139,37 @@ fn expired(body: &str, max_age: Option<Duration>) -> bool {
         .unwrap_or_default();
 
     now.saturating_sub(generated) > max_age.as_secs()
+}
+
+pub fn entry_path(wm_class: &str) -> Result<PathBuf, Error> {
+    Ok(applications_dir()?.join(entry_name(wm_class)))
+}
+
+fn entry_name(wm_class: &str) -> String {
+    format!("xwayland-icon-shim-{}.desktop", entry_id(wm_class))
+}
+
+pub enum EntryState {
+    Missing,
+    Current,
+    Blocked,
+    Stale,
+}
+
+pub fn state(wm_class: &str, max_age: Option<Duration>) -> Result<EntryState, Error> {
+    let Ok(body) = read_to_string(entry_path(wm_class)?) else {
+        return Ok(EntryState::Missing);
+    };
+
+    if !is_ours(&body) || !is_unmodified(&body) {
+        return Ok(EntryState::Blocked);
+    }
+
+    if expired(&body, max_age) {
+        return Ok(EntryState::Stale);
+    }
+
+    Ok(EntryState::Current)
 }
 
 pub fn applications_dir() -> Result<PathBuf, Error> {
