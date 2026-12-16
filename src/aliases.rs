@@ -1,3 +1,5 @@
+//! Icon theme aliases keyed by `WM_CLASS` glob patterns.
+
 use std::collections::BTreeMap;
 use std::fs::{create_dir_all, read_to_string, write};
 use std::path::{Path, PathBuf};
@@ -31,11 +33,17 @@ const TEMPLATE: &str = "\
 # \"wineboot.exe\" = \"wine\"
 ";
 
+/// User-defined mappings from `WM_CLASS` patterns to icon theme names.
 pub struct Aliases {
     entries: Vec<(String, Option<String>)>,
 }
 
 impl Aliases {
+    /// Loads `aliases.toml`, creating a commented template when it does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be created or read, or when its TOML is invalid.
     pub fn load() -> Result<Self, Error> {
         let path = path()?;
 
@@ -94,6 +102,9 @@ impl Aliases {
         Ok(Self { entries })
     }
 
+    /// Returns the icon theme name for a window, or `None` when the window
+    /// should keep its extracted icon (no rule matched or the rule is `false`).
+    #[must_use]
     pub fn icon_for(&self, class: &str, instance: &str) -> Option<&str> {
         let class = class.trim();
         let instance = instance.trim();
@@ -195,6 +206,11 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
     p == pattern.len()
 }
 
+/// Returns the path of `aliases.toml` under the XDG config directory.
+///
+/// # Errors
+///
+/// Returns an error when `HOME` is not set and `XDG_CONFIG_HOME` is absent.
 pub fn path() -> Result<PathBuf, Error> {
     Ok(xdg::config_home()?.join(NAME).join(FILENAME))
 }

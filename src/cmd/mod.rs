@@ -1,3 +1,5 @@
+//! Subcommand implementations and dispatch.
+
 use crate::cli::{Cli, Command};
 use crate::errors::Error;
 
@@ -7,6 +9,11 @@ pub mod list;
 pub mod run;
 pub mod sync;
 
+/// Executes the parsed command-line subcommand.
+///
+/// # Errors
+///
+/// Returns the error reported by the selected subcommand.
 pub fn dispatch(cli: Cli) -> Result<(), Error> {
     match cli.command {
         Command::Entries => entries::entries(),

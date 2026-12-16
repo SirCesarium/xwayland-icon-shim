@@ -1,3 +1,5 @@
+//! Reading `WM_CLASS` and `_NET_WM_ICON` from X11 windows.
+
 use x11rb::{
     errors::ReplyError,
     protocol::{
@@ -9,6 +11,11 @@ use x11rb::{
 
 use crate::errors::Error;
 
+/// Returns the windows in `_NET_CLIENT_LIST`, falling back to mapped root children.
+///
+/// # Errors
+///
+/// Returns an error when the X11 requests fail.
 pub fn client_list(conn: &RustConnection, root: Window) -> Result<Vec<Window>, Error> {
     let atom = conn.intern_atom(false, b"_NET_CLIENT_LIST")?.reply()?.atom;
 
@@ -42,12 +49,17 @@ fn mapped_children(conn: &RustConnection, root: Window) -> Result<Vec<Window>, E
     Ok(mapped)
 }
 
+/// The two strings stored in the `WM_CLASS` property.
 pub struct WmClass {
+    /// Instance name (first string).
     pub instance: String,
+    /// Class name (second string, falling back to the instance).
     pub class: String,
 }
 
 impl WmClass {
+    /// Compares a filter value against both instance and class, ignoring case.
+    #[must_use]
     pub fn matches(&self, needle: &str) -> bool {
         let needle = needle.trim();
 
@@ -55,6 +67,11 @@ impl WmClass {
     }
 }
 
+/// Reads `WM_CLASS` from a window, returning `None` when it is absent or gone.
+///
+/// # Errors
+///
+/// Returns an error when the X11 request fails for a reason other than a destroyed window.
 pub fn wm_class(conn: &RustConnection, win: Window) -> Result<Option<WmClass>, Error> {
     let reply = conn
         .get_property(
@@ -87,12 +104,21 @@ pub fn wm_class(conn: &RustConnection, win: Window) -> Result<Option<WmClass>, E
 
 const MAX_ICON_PIXELS: usize = 16 * 1024 * 1024;
 
+/// A decoded icon from `_NET_WM_ICON`.
 pub struct Icon {
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// Pixels as packed ARGB values, row-major.
     pub pixels: Vec<u32>,
 }
 
+/// Reads `_NET_WM_ICON` from a window and returns its largest complete frame.
+///
+/// # Errors
+///
+/// Returns an error when the X11 request fails for a reason other than a destroyed window.
 pub fn icon(conn: &RustConnection, win: Window) -> Result<Option<Icon>, Error> {
     let atom = conn.intern_atom(false, b"_NET_WM_ICON")?.reply()?.atom;
 

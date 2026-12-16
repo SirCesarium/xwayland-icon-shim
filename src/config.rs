@@ -1,3 +1,5 @@
+//! Configuration loading, defaults and validation.
+
 use std::fmt::{self, Display, Formatter};
 use std::fs::{create_dir_all, read_to_string, write};
 use std::path::PathBuf;
@@ -26,18 +28,27 @@ log_level = \"info\"
 
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+/// User configuration loaded from `config.toml`.
 pub struct Config {
+    /// `WM_CLASS` values that never receive an entry.
     pub ignore: Vec<String>,
+    /// Days before an entry is considered stale; `0` disables expiry.
     pub ttl_days: u64,
+    /// Minimum level printed to stderr.
     pub log_level: LogLevel,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
+/// Log verbosity levels accepted in `config.toml`.
 pub enum LogLevel {
+    /// Only errors are printed.
     Error,
+    /// Errors and warnings are printed.
     Warn,
+    /// Errors, warnings and informational messages are printed.
     Info,
+    /// Everything, including debug messages, is printed.
     Debug,
 }
 
@@ -65,6 +76,11 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Loads `config.toml`, creating a commented template when it does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be created or read, or when its TOML is invalid.
     pub fn load() -> Result<Self, Error> {
         let path = path()?;
 
@@ -80,17 +96,26 @@ impl Config {
         from_str(&body).map_err(|source: TomlError| Error::Parse { path, source })
     }
 
+    /// Reports whether a `WM_CLASS` is listed in `ignore`, case-insensitively.
+    #[must_use]
     pub fn ignores(&self, wm_class: &str) -> bool {
         self.ignore
             .iter()
             .any(|ignored| ignored.eq_ignore_ascii_case(wm_class.trim()))
     }
 
+    /// Returns the entry lifetime, or `None` when entries never expire.
+    #[must_use]
     pub fn max_age(&self) -> Option<Duration> {
         (self.ttl_days > 0).then_some(Duration::from_secs(self.ttl_days * 86_400))
     }
 }
 
+/// Returns the path of `config.toml` under the XDG config directory.
+///
+/// # Errors
+///
+/// Returns an error when `HOME` is not set and `XDG_CONFIG_HOME` is absent.
 pub fn path() -> Result<PathBuf, Error> {
     Ok(xdg::config_home()?.join(NAME).join("config.toml"))
 }

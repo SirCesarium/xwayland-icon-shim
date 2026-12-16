@@ -1,3 +1,5 @@
+//! Decision logic for creating, updating or skipping desktop entries.
+
 use std::path::{Path, PathBuf};
 
 use x11rb::{protocol::xproto::Window, rust_connection::RustConnection};
@@ -8,8 +10,11 @@ use crate::desktop::{self, EntryState, Index};
 use crate::errors::Error;
 use crate::{png, x11};
 
+/// Filters and rewrite behavior passed to a sync run.
 pub struct Options {
+    /// Process only windows whose `WM_CLASS` matches this value.
     pub class: Option<String>,
+    /// Rewrite entries even when they are already up to date.
     pub force: bool,
 }
 
@@ -21,6 +26,14 @@ impl Options {
     }
 }
 
+/// Generates or updates the desktop entry for a single window.
+///
+/// Returns the entry path when a file was written. Windows with an existing
+/// foreign `.desktop` match, an ignored class, or missing icon data are skipped.
+///
+/// # Errors
+///
+/// Returns an error when X11 access, icon encoding or desktop entry writing fails.
 pub fn sync_window(
     conn: &RustConnection,
     win: Window,
@@ -89,6 +102,11 @@ fn needs_rewrite(applications: &Path, class: &str, alias: Option<&str>) -> Resul
     }
 }
 
+/// Syncs every window in `_NET_CLIENT_LIST` and returns how many entries were written.
+///
+/// # Errors
+///
+/// Returns an error when listing windows or syncing any window fails.
 pub fn sync_all(
     conn: &RustConnection,
     root: Window,

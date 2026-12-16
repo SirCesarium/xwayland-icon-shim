@@ -1,6 +1,13 @@
+//! `list` subcommand.
+
 use crate::errors::Error;
 use crate::x11;
 
+/// Prints the currently open `XWayland` windows and their `WM_CLASS` values.
+///
+/// # Errors
+///
+/// Returns an error when connecting to X11 or reading window properties fails.
 pub fn list() -> Result<(), Error> {
     let (conn, root) = x11::open()?;
 

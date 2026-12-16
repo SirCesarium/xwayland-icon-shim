@@ -1,3 +1,5 @@
+//! PNG encoding and writing of extracted window icons.
+
 use std::fs::{create_dir_all, read, write as write_file};
 use std::io::Error as IoError;
 use std::io::ErrorKind;
@@ -8,6 +10,11 @@ use png::{BitDepth, ColorType, Encoder, EncodingError};
 use crate::errors::Error;
 use crate::x11::Icon;
 
+/// Encodes an ARGB icon as PNG and writes it to `path`, skipping identical files.
+///
+/// # Errors
+///
+/// Returns an error when encoding fails or the file cannot be created or written.
 pub fn write(path: &Path, icon: &Icon) -> Result<(), Error> {
     let bytes = encode(icon).map_err(|source| Error::Encode {
         path: path.to_path_buf(),

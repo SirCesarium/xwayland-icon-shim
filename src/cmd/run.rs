@@ -1,3 +1,5 @@
+//! `run` subcommand: the long-running daemon.
+
 use std::fs::metadata;
 use std::io::{Error as IoError, ErrorKind};
 use std::os::fd::AsRawFd;
@@ -23,6 +25,11 @@ use crate::{log, shim, x11};
 const SWEEP: Duration = Duration::from_secs(3_600);
 const RELOAD: Duration = Duration::from_secs(1);
 
+/// Runs the daemon loop: watches X11 events, reloads config, and sweeps hourly.
+///
+/// # Errors
+///
+/// Returns an error when configuration loading, X11 setup or event handling fails.
 pub fn run() -> Result<(), Error> {
     let mut config = Config::load()?;
     let mut aliases = Aliases::load()?;
