@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::{create_dir_all, write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::errors::Error;
@@ -13,19 +13,14 @@ pub fn install() -> Result<(), Error> {
     let exe = env::current_exe().map_err(Error::LocateExecutable)?;
     let dir = xdg::config_home()?.join("systemd").join("user");
 
-    create_dir_all(&dir).map_err(|source| Error::Write {
-        path: dir.clone(),
-        source,
-    })?;
-
     let unit = dir.join(format!("{NAME}.service"));
+    let override_file = dir.join(format!("{NAME}.service.d")).join("exec.conf");
 
-    write(&unit, unit_contents(&exe)).map_err(|source| Error::Write {
-        path: unit.clone(),
-        source,
-    })?;
+    place(&unit, UNIT.as_bytes())?;
+    place(&override_file, override_contents(&exe).as_bytes())?;
 
     println!("Wrote {}", unit.display());
+    println!("Wrote {}", override_file.display());
 
     reload();
 
@@ -34,19 +29,25 @@ pub fn install() -> Result<(), Error> {
     Ok(())
 }
 
-fn unit_contents(exe: &Path) -> String {
-    let mut unit = String::new();
+fn override_contents(exe: &Path) -> String {
+    format!(
+        "[Service]\nExecStart=\nExecStart=\"{}\" run\n",
+        exe.display()
+    )
+}
 
-    for line in UNIT.lines() {
-        if line.starts_with("ExecStart=") {
-            unit.push_str(&format!("ExecStart=\"{}\" run\n", exe.display()));
-        } else {
-            unit.push_str(line);
-            unit.push('\n');
-        }
+fn place(path: &PathBuf, body: &[u8]) -> Result<(), Error> {
+    if let Some(parent) = path.parent() {
+        create_dir_all(parent).map_err(|source| Error::Write {
+            path: parent.to_path_buf(),
+            source,
+        })?;
     }
 
-    unit
+    write(path, body).map_err(|source| Error::Write {
+        path: path.clone(),
+        source,
+    })
 }
 
 fn reload() {
