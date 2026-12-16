@@ -143,20 +143,6 @@ fn largest_icon(values: impl Iterator<Item = u32>) -> Option<Icon> {
     best
 }
 
-pub fn pid(conn: &RustConnection, win: Window) -> Result<Option<u32>, Error> {
-    let atom = conn.intern_atom(false, b"_NET_WM_PID")?.reply()?.atom;
-
-    let reply = conn
-        .get_property(false, win, atom, AtomEnum::CARDINAL, 0, 1)?
-        .reply();
-
-    let Some(prop) = per_window(reply)? else {
-        return Ok(None);
-    };
-
-    Ok(prop.value32().and_then(|mut values| values.next()))
-}
-
 fn per_window<T>(reply: Result<T, ReplyError>) -> Result<Option<T>, Error> {
     match reply {
         Ok(value) => Ok(Some(value)),

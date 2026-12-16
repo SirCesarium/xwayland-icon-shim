@@ -4,7 +4,7 @@ use crate::errors::Error;
 
 mod windows;
 
-pub use windows::{Icon, WmClass, client_list, icon, pid, wm_class};
+pub use windows::{Icon, client_list, icon, wm_class};
 
 pub fn connect() -> Result<(RustConnection, Window), Error> {
     let (conn, screen_num) = x11rb::connect(None)?;

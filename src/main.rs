@@ -12,6 +12,7 @@ mod cmd;
 mod desktop;
 mod errors;
 mod png;
+mod sync;
 mod x11;
 
 fn main() -> ExitCode {
