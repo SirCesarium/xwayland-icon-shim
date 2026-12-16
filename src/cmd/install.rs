@@ -22,7 +22,7 @@ pub fn install() -> Result<(), Error> {
     println!("Wrote {}", unit.display());
     println!("Wrote {}", override_file.display());
 
-    reload();
+    reload()?;
 
     println!("Enable it with: systemctl --user enable --now {NAME}");
 
@@ -50,12 +50,15 @@ fn place(path: &PathBuf, body: &[u8]) -> Result<(), Error> {
     })
 }
 
-fn reload() {
+fn reload() -> Result<(), Error> {
     let status = Command::new("systemctl")
         .args(["--user", "daemon-reload"])
-        .status();
+        .status()
+        .map_err(Error::RunSystemctl)?;
 
-    if let Err(err) = status {
-        eprintln!("could not reload systemd: {err}");
+    if status.success() {
+        return Ok(());
     }
+
+    Err(Error::ReloadSystemd(status.to_string()))
 }

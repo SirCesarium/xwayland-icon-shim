@@ -33,6 +33,12 @@ pub enum Error {
     #[error("could not locate the running executable")]
     LocateExecutable(#[source] IoError),
 
+    #[error("could not run systemctl --user daemon-reload")]
+    RunSystemctl(#[source] IoError),
+
+    #[error("systemctl --user daemon-reload failed: {0}")]
+    ReloadSystemd(String),
+
     #[error("failed to read {}", .path.display())]
     Read {
         path: PathBuf,
