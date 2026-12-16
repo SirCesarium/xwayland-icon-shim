@@ -16,6 +16,37 @@ Many `XWayland` apps (Wine/Proton games, Electron apps, older toolkits) publish 
 
 ## Install
 
+### From releases
+
+Download the tarball for your architecture from [GitHub Releases](https://github.com/SirCesarium/xwayland-icon-shim/releases/latest), extract it, and move the binary into your `PATH`:
+
+```sh
+tar -xzf xwayland-icon-shim-*-x86_64-unknown-linux-gnu.tar.gz
+install -m 755 xwayland-icon-shim-*/xwayland-icon-shim ~/.local/bin/
+xwayland-icon-shim install
+systemctl --user enable --now xwayland-icon-shim
+```
+
+The releases page also ships `.deb` and `.rpm` packages for `x86_64` and `aarch64`, along with `SHA256SUMS`.
+
+### From install script
+
+The installer resolves the latest release, verifies its checksum, installs to `~/.local/bin`, writes the systemd user unit and enables the service:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/SirCesarium/xwayland-icon-shim/main/install.sh | sh
+```
+
+Set `BIN_DIR` to install elsewhere, or `VERSION=v0.1.1` to pin a release.
+
+### From crates.io
+
+```sh
+cargo install xwayland-icon-shim --locked
+xwayland-icon-shim install
+systemctl --user enable --now xwayland-icon-shim
+```
+
 ### From source
 
 ```sh
@@ -25,6 +56,10 @@ systemctl --user enable --now xwayland-icon-shim
 ```
 
 `cargo install --path .` builds the release binary into `~/.cargo/bin`. Then `xwayland-icon-shim install` writes the systemd user unit and an override pointing at the installed binary, and runs `systemctl --user daemon-reload`.
+
+### Arch Linux
+
+There is no AUR package yet because new AUR account registration is temporarily closed. Until it reopens, Arch Linux users can install from GitHub Releases (tarball), from crates.io with `cargo install xwayland-icon-shim --locked`, or with the install script above.
 
 ## Usage
 
