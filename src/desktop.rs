@@ -2,15 +2,20 @@ use std::collections::HashSet;
 use std::env;
 use std::fs::{create_dir_all, metadata, read_dir, read_to_string, rename, write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::errors::Error;
+use crate::xdg;
 
 const MARKER: &str = "X-XWAYLAND-ICON-SHIM";
 const GENERATED: &str = "X-XWAYLAND-ICON-SHIM-GENERATED";
 const CHECKSUM: &str = "X-XWAYLAND-ICON-SHIM-CHECKSUM";
 
-pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
+pub fn write_entry(
+    wm_class: &str,
+    icon: &Path,
+    max_age: Option<Duration>,
+) -> Result<PathBuf, Error> {
     if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
         return Err(Error::InvalidWmClass(wm_class.to_owned()));
     }
@@ -32,7 +37,9 @@ pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
     let body = contents(wm_class, icon);
 
     if let Ok(existing) = read_to_string(&target) {
-        if without_generated(&existing) == without_generated(&body) {
+        let identical = without_generated(&existing) == without_generated(&body);
+
+        if identical && !expired(&existing, max_age) {
             return Ok(target);
         }
 
@@ -110,8 +117,31 @@ fn is_unmodified(body: &str) -> bool {
     stored.trim() == checksum(body)
 }
 
+fn expired(body: &str, max_age: Option<Duration>) -> bool {
+    let Some(max_age) = max_age else {
+        return false;
+    };
+
+    let prefix = format!("{GENERATED}=");
+
+    let Some(generated) = body
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(&prefix))
+        .and_then(|value| value.trim().parse::<u64>().ok())
+    else {
+        return true;
+    };
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+
+    now.saturating_sub(generated) > max_age.as_secs()
+}
+
 pub fn applications_dir() -> Result<PathBuf, Error> {
-    Ok(data_dir()?.join("applications"))
+    Ok(xdg::data_home()?.join("applications"))
 }
 
 pub fn entry_id(wm_class: &str) -> String {
@@ -150,7 +180,7 @@ fn slug(wm_class: &str) -> String {
 }
 
 pub fn icons_dir() -> Result<PathBuf, Error> {
-    Ok(data_dir()?.join("xwayland-icon-shim").join("icons"))
+    Ok(xdg::data_home()?.join("xwayland-icon-shim").join("icons"))
 }
 
 pub struct Generated {
@@ -312,14 +342,4 @@ fn application_dirs() -> Result<Vec<PathBuf>, Error> {
     }
 
     Ok(dirs)
-}
-
-fn data_dir() -> Result<PathBuf, Error> {
-    match env::var_os("XDG_DATA_HOME") {
-        Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir)),
-        _ => {
-            let home = env::var_os("HOME").ok_or(Error::MissingHome)?;
-            Ok(PathBuf::from(home).join(".local/share"))
-        }
-    }
 }

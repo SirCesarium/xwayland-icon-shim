@@ -8,11 +8,14 @@ use crate::errors::describe;
 
 mod cli;
 mod cmd;
+mod config;
 mod desktop;
 mod errors;
+mod log;
 mod png;
 mod sync;
 mod x11;
+mod xdg;
 
 fn main() -> ExitCode {
     let command = Cli::parse();

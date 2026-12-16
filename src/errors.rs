@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use png::EncodingError;
 use thiserror::Error;
+use toml::de::Error as TomlError;
 use x11rb::errors::{ConnectError, ConnectionError, ReplyError};
 
 #[derive(Debug, Error)]
@@ -28,6 +29,20 @@ pub enum Error {
 
     #[error("could not locate the running executable")]
     LocateExecutable(#[source] IoError),
+
+    #[error("failed to read {}", .path.display())]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: IoError,
+    },
+
+    #[error("failed to parse {}", .path.display())]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: TomlError,
+    },
 
     #[error("failed to write {}", .path.display())]
     Write {

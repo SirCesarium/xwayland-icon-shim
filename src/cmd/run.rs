@@ -5,11 +5,16 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
+use crate::config::Config;
 use crate::desktop::Index;
 use crate::errors::{Error, describe};
-use crate::{sync, x11};
+use crate::{log, sync, x11};
 
 pub fn run() -> Result<(), Error> {
+    let config = Config::load()?;
+
+    log::set(config.log_level);
+
     let (conn, root) = x11::open()?;
 
     conn.change_window_attributes(
@@ -25,22 +30,34 @@ pub fn run() -> Result<(), Error> {
 
     warn(
         "syncing open windows",
-        sync::all(&conn, root, &mut index).map(drop),
+        sync::all(&conn, root, &mut index, &config).map(drop),
     );
 
-    eprintln!("watching for XWayland windows");
+    log::info(format_args!("watching for XWayland windows"));
 
     loop {
         let event = conn.wait_for_event()?;
 
         match event {
             Event::CreateNotify(event) => {
-                warn("handling new window", created(&conn, &event, &mut index))
+                log::debug(format_args!("created window {:#x}", event.window));
+
+                let result = created(&conn, &event, &mut index, &config);
+
+                warn("handling new window", result);
             }
             Event::PropertyNotify(event)
                 if event.atom == icon_atom || event.atom == wm_class_atom =>
             {
-                let result = sync::window(&conn, event.window, &mut index).map(drop);
+                let atom = if event.atom == icon_atom {
+                    "_NET_WM_ICON"
+                } else {
+                    "WM_CLASS"
+                };
+
+                log::debug(format_args!("{atom} changed on {:#x}", event.window));
+
+                let result = sync::window(&conn, event.window, &mut index, &config).map(drop);
 
                 warn("handling property change", result);
             }
@@ -53,6 +70,7 @@ fn created(
     conn: &RustConnection,
     event: &CreateNotifyEvent,
     index: &mut Index,
+    config: &Config,
 ) -> Result<(), Error> {
     if event.override_redirect {
         return Ok(());
@@ -64,11 +82,11 @@ fn created(
     )?
     .check()?;
 
-    sync::window(conn, event.window, index).map(drop)
+    sync::window(conn, event.window, index, config).map(drop)
 }
 
 fn warn<T>(what: &str, result: Result<T, Error>) {
     if let Err(err) = result {
-        eprintln!("{what}: {}", describe(&err));
+        log::warn(format_args!("{what}: {}", describe(&err)));
     }
 }

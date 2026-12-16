@@ -1,16 +1,17 @@
 use std::env;
 use std::fs::{create_dir_all, write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use crate::errors::Error;
+use crate::xdg;
 
 const NAME: &str = "xwayland-icon-shim";
 const UNIT: &str = include_str!("../../packaging/xwayland-icon-shim.service");
 
 pub fn install() -> Result<(), Error> {
     let exe = env::current_exe().map_err(Error::LocateExecutable)?;
-    let dir = config_dir()?.join("systemd").join("user");
+    let dir = xdg::config_home()?.join("systemd").join("user");
 
     create_dir_all(&dir).map_err(|source| Error::Write {
         path: dir.clone(),
@@ -55,15 +56,5 @@ fn reload() {
 
     if let Err(err) = status {
         eprintln!("could not reload systemd: {err}");
-    }
-}
-
-fn config_dir() -> Result<PathBuf, Error> {
-    match env::var_os("XDG_CONFIG_HOME") {
-        Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir)),
-        _ => {
-            let home = env::var_os("HOME").ok_or(Error::MissingHome)?;
-            Ok(PathBuf::from(home).join(".config"))
-        }
     }
 }
