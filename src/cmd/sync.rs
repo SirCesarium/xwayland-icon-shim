@@ -22,7 +22,7 @@ pub fn sync() -> Result<(), Error> {
 
         let icon_path = desktop::icons_dir()?.join(format!(
             "{}-{}x{}.png",
-            desktop::slug(&wm_class.class),
+            desktop::entry_id(&wm_class.class),
             icon.width,
             icon.height
         ));

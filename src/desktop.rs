@@ -22,7 +22,7 @@ pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
         source,
     })?;
 
-    let name = format!("xwayland-icon-shim-{}.desktop", slug(wm_class));
+    let name = format!("xwayland-icon-shim-{}.desktop", entry_id(wm_class));
     let target = dir.join(&name);
     let temp = dir.join(format!(".{name}.tmp"));
 
@@ -62,7 +62,22 @@ pub fn applications_dir() -> Result<PathBuf, Error> {
     Ok(data_dir()?.join("applications"))
 }
 
-pub fn slug(wm_class: &str) -> String {
+pub fn entry_id(wm_class: &str) -> String {
+    format!("{}-{:08x}", slug(wm_class), hash(wm_class))
+}
+
+fn hash(value: &str) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+
+    for byte in value.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+
+    hash
+}
+
+fn slug(wm_class: &str) -> String {
     let mut slug = String::with_capacity(wm_class.len());
     let mut pending_separator = false;
 
