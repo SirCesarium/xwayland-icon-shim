@@ -16,7 +16,7 @@ const TEMPLATE: &str = "\
 #
 # Examples:
 # \"minecraft*\" = \"minecraft\"
-# 'Minecraft\\* *' = false
+# 'Minecraft\\* *' = false # use extracted png icon for modded Minecraft
 #
 # Wine:
 # \"notepad*.exe\" = \"accessories-text-editor\"
