@@ -9,4 +9,7 @@ pub struct Cli {
 pub enum Command {
     #[command(about = "List XWayland windows")]
     List,
+
+    #[command(about = "Generate desktop entries for open windows")]
+    Sync,
 }

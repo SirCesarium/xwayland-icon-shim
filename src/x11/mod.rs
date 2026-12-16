@@ -1,12 +1,12 @@
-mod windows;
-
-pub use windows::client_list;
-pub use windows::wm_class;
-pub use windows::WmClass;
-
 use x11rb::{connection::Connection, protocol::xproto::Window, rust_connection::RustConnection};
 
-pub fn connect() -> anyhow::Result<(RustConnection, Window)> {
+use crate::errors::Error;
+
+mod windows;
+
+pub use windows::{Icon, WmClass, client_list, icon, pid, wm_class};
+
+pub fn connect() -> Result<(RustConnection, Window), Error> {
     let (conn, screen_num) = x11rb::connect(None)?;
     let root = conn.setup().roots[screen_num].root;
 
