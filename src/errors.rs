@@ -1,3 +1,4 @@
+use std::error::Error as StdError;
 use std::io::Error as IoError;
 use std::path::PathBuf;
 
@@ -41,4 +42,16 @@ pub enum Error {
         #[source]
         source: EncodingError,
     },
+}
+
+pub fn describe(err: &dyn StdError) -> String {
+    let mut described = err.to_string();
+    let mut source = err.source();
+
+    while let Some(cause) = source {
+        described.push_str(&format!("\n  caused by: {cause}"));
+        source = cause.source();
+    }
+
+    described
 }

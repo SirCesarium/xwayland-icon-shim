@@ -1,11 +1,10 @@
-use std::error::Error as StdError;
 use std::process::ExitCode;
 
 use clap::Parser;
 
 use crate::cli::Cli;
 use crate::cmd::dispatch;
-use crate::errors::Error;
+use crate::errors::describe;
 
 mod cli;
 mod cmd;
@@ -21,19 +20,8 @@ fn main() -> ExitCode {
     match dispatch(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            report(&err);
+            eprintln!("error: {}", describe(&err));
             ExitCode::FAILURE
         }
-    }
-}
-
-fn report(err: &Error) {
-    eprintln!("error: {err}");
-
-    let mut source = err.source();
-
-    while let Some(cause) = source {
-        eprintln!("  caused by: {cause}");
-        source = cause.source();
     }
 }

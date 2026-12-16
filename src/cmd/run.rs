@@ -6,7 +6,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 
 use crate::desktop::Index;
-use crate::errors::Error;
+use crate::errors::{Error, describe};
 use crate::{sync, x11};
 
 pub fn run() -> Result<(), Error> {
@@ -69,6 +69,6 @@ fn created(
 
 fn warn<T>(what: &str, result: Result<T, Error>) {
     if let Err(err) = result {
-        eprintln!("{what}: {err}");
+        eprintln!("{what}: {}", describe(&err));
     }
 }
