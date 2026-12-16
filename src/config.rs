@@ -91,7 +91,7 @@ impl Config {
     }
 }
 
-fn path() -> Result<PathBuf, Error> {
+pub fn path() -> Result<PathBuf, Error> {
     Ok(xdg::config_home()?.join(NAME).join("config.toml"))
 }
 
