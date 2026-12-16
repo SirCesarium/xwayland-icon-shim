@@ -27,6 +27,9 @@ pub enum Error {
     #[error("HOME is not set")]
     MissingHome,
 
+    #[error("failed to wait for X11 events")]
+    Poll(#[source] IoError),
+
     #[error("could not locate the running executable")]
     LocateExecutable(#[source] IoError),
 

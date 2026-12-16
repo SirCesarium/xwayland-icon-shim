@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+libc = "0.2.191"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

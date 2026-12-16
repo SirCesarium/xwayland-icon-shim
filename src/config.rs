@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use toml::de::Error as TomlError;
+use toml::from_str;
 
 use crate::errors::Error;
 use crate::xdg;
@@ -76,7 +77,7 @@ impl Config {
             source,
         })?;
 
-        toml::from_str(&body).map_err(|source: TomlError| Error::Parse { path, source })
+        from_str(&body).map_err(|source: TomlError| Error::Parse { path, source })
     }
 
     pub fn ignores(&self, wm_class: &str) -> bool {

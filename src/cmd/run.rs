@@ -1,6 +1,8 @@
-use std::thread::sleep;
+use std::io::{Error as IoError, ErrorKind};
+use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
+use libc::{POLLIN, poll, pollfd};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -15,7 +17,6 @@ use crate::sync::Options;
 use crate::{log, sync, x11};
 
 const SWEEP: Duration = Duration::from_secs(3_600);
-const IDLE: Duration = Duration::from_millis(200);
 
 pub fn run() -> Result<(), Error> {
     let config = Config::load()?;
@@ -49,47 +50,97 @@ pub fn run() -> Result<(), Error> {
     let mut next_sweep = Instant::now() + SWEEP;
 
     loop {
-        if Instant::now() >= next_sweep {
+        if let Some(event) = conn.poll_for_event()? {
+            handle(
+                &conn,
+                event,
+                &mut index,
+                &config,
+                &options,
+                icon_atom,
+                wm_class_atom,
+            );
+
+            continue;
+        }
+
+        let now = Instant::now();
+
+        if now >= next_sweep {
             log::debug(format_args!("sweeping open windows"));
 
             let result = sync::all(&conn, root, &mut index, &config, &options).map(drop);
 
             warn("sweeping open windows", result);
 
-            next_sweep = Instant::now() + SWEEP;
-        }
+            next_sweep = now + SWEEP;
 
-        let Some(event) = conn.poll_for_event()? else {
-            sleep(IDLE);
             continue;
-        };
-
-        match event {
-            Event::CreateNotify(event) => {
-                log::debug(format_args!("created window {:#x}", event.window));
-
-                let result = created(&conn, &event, &mut index, &config, &options);
-
-                warn("handling new window", result);
-            }
-            Event::PropertyNotify(event)
-                if event.atom == icon_atom || event.atom == wm_class_atom =>
-            {
-                let atom = if event.atom == icon_atom {
-                    "_NET_WM_ICON"
-                } else {
-                    "WM_CLASS"
-                };
-
-                log::debug(format_args!("{atom} changed on {:#x}", event.window));
-
-                let result =
-                    sync::window(&conn, event.window, &mut index, &config, &options).map(drop);
-
-                warn("handling property change", result);
-            }
-            _ => {}
         }
+
+        wait(&conn, next_sweep - now)?;
+    }
+}
+
+fn wait(conn: &RustConnection, timeout: Duration) -> Result<(), Error> {
+    conn.flush()?;
+
+    let mut fd = pollfd {
+        fd: conn.stream().as_raw_fd(),
+        events: POLLIN,
+        revents: 0,
+    };
+
+    let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
+
+    // SAFETY: poll only reads the single pollfd we own and writes back its
+    // revents, both alive for the whole call, and the count matches the slice.
+    let ready = unsafe { poll(&mut fd, 1, millis) };
+
+    if ready >= 0 {
+        return Ok(());
+    }
+
+    let err = IoError::last_os_error();
+
+    if err.kind() == ErrorKind::Interrupted {
+        return Ok(());
+    }
+
+    Err(Error::Poll(err))
+}
+
+fn handle(
+    conn: &RustConnection,
+    event: Event,
+    index: &mut Index,
+    config: &Config,
+    options: &Options,
+    icon_atom: u32,
+    wm_class_atom: u32,
+) {
+    match event {
+        Event::CreateNotify(event) => {
+            log::debug(format_args!("created window {:#x}", event.window));
+
+            let result = created(conn, &event, index, config, options);
+
+            warn("handling new window", result);
+        }
+        Event::PropertyNotify(event) if event.atom == icon_atom || event.atom == wm_class_atom => {
+            let atom = if event.atom == icon_atom {
+                "_NET_WM_ICON"
+            } else {
+                "WM_CLASS"
+            };
+
+            log::debug(format_args!("{atom} changed on {:#x}", event.window));
+
+            let result = sync::window(conn, event.window, index, config, options).map(drop);
+
+            warn("handling property change", result);
+        }
+        _ => {}
     }
 }
 

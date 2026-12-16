@@ -472,6 +472,7 @@ name = "xwayland-icon-shim"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "libc",
  "png",
  "serde",
  "thiserror",
