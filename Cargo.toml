@@ -30,3 +30,24 @@ absolute_paths = "deny"
 fn_params_excessive_bools = "allow"
 too_many_lines = "allow"
 too_many_arguments = "allow"
+
+[package.metadata.deb]
+maintainer = "Sir Cesarium <239650612+SirCesarium@users.noreply.github.com>"
+copyright = "2026, Sir Cesarium"
+license-file = ["LICENSE", "0"]
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/xwayland-icon-shim", "usr/bin/", "755"],
+    ["packaging/xwayland-icon-shim.service", "usr/lib/systemd/user/", "644"],
+    ["README.md", "usr/share/doc/xwayland-icon-shim/README.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+release = "1"
+assets = [
+    { source = "target/release/xwayland-icon-shim", dest = "/usr/bin/xwayland-icon-shim", mode = "0755" },
+    { source = "packaging/xwayland-icon-shim.service", dest = "/usr/lib/systemd/user/xwayland-icon-shim.service", mode = "0644" },
+    { source = "README.md", dest = "/usr/share/doc/xwayland-icon-shim/README.md", mode = "0644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/xwayland-icon-shim/LICENSE", mode = "0644" },
+]
