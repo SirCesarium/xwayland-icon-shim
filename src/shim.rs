@@ -39,8 +39,10 @@ pub fn sync_window(
         return Ok(None);
     }
 
+    let applications = desktop::applications_dir()?;
+
     if !options.force {
-        let state = desktop::state(&wm_class.class, config.max_age())?;
+        let state = desktop::state(&applications, &wm_class.class, config.max_age())?;
 
         if matches!(state, EntryState::Current | EntryState::Blocked) {
             return Ok(None);
@@ -60,7 +62,7 @@ pub fn sync_window(
 
     png::write(&icon_path, &icon)?;
 
-    desktop::write_entry(&wm_class.class, &icon_path)
+    desktop::write_entry(&applications, &wm_class.class, &icon_path)
 }
 
 pub fn sync_all(

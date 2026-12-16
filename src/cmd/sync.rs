@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::desktop::Index;
+use crate::desktop::{self, Index};
 use crate::errors::Error;
 use crate::shim::Options;
 use crate::{shim, x11};
@@ -10,7 +10,13 @@ pub fn sync(class: Option<String>, force: bool) -> Result<(), Error> {
 
     let options = Options { class, force };
 
-    let synced = shim::sync_all(&conn, root, &mut Index::load()?, &config, &options)?;
+    let synced = shim::sync_all(
+        &conn,
+        root,
+        &mut Index::load(desktop::application_dirs()?)?,
+        &config,
+        &options,
+    )?;
 
     println!("Synced {synced} windows");
 

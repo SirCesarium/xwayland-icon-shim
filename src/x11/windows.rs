@@ -162,3 +162,82 @@ fn per_window<T>(reply: Result<T, ReplyError>) -> Result<Option<T>, Error> {
 fn is_gone(err: &ReplyError) -> bool {
     matches!(err, ReplyError::X11Error(err) if err.error_kind == ErrorKind::Window)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_ICON_PIXELS, WmClass, largest_icon};
+
+    fn values(width: u32, height: u32, pixels: usize) -> Vec<u32> {
+        let mut values = vec![width, height];
+        values.resize(2 + pixels, 0xff00_0000);
+
+        values
+    }
+
+    #[test]
+    fn picks_the_largest_available_icon() {
+        let mut data = values(16, 16, 256);
+        data.extend(values(32, 32, 1024));
+        data.extend(values(8, 8, 64));
+
+        let icon = largest_icon(data.into_iter()).unwrap();
+
+        assert_eq!((icon.width, icon.height), (32, 32));
+        assert_eq!(icon.pixels.len(), 1024);
+    }
+
+    #[test]
+    fn keeps_the_last_complete_icon_when_the_next_one_is_cut_short() {
+        let mut data = values(16, 16, 256);
+        data.extend([32, 32, 0, 0, 0]);
+
+        let icon = largest_icon(data.into_iter()).unwrap();
+
+        assert_eq!((icon.width, icon.height), (16, 16));
+    }
+
+    #[test]
+    fn ignores_trailing_values_after_a_complete_icon() {
+        let mut data = values(16, 16, 256);
+        data.extend([7]);
+
+        let icon = largest_icon(data.into_iter()).unwrap();
+
+        assert_eq!((icon.width, icon.height), (16, 16));
+    }
+
+    #[test]
+    fn rejects_empty_and_degenerate_icons() {
+        assert!(largest_icon(std::iter::empty()).is_none());
+        assert!(largest_icon([16].into_iter()).is_none());
+        assert!(largest_icon(values(0, 16, 0).into_iter()).is_none());
+        assert!(largest_icon(values(16, 0, 0).into_iter()).is_none());
+    }
+
+    #[test]
+    fn rejects_icons_that_would_exhaust_memory() {
+        let mut data = values(16, 16, 256);
+        data.extend(values(4097, 4097, 0));
+
+        let icon = largest_icon(data.into_iter()).unwrap();
+
+        assert_eq!((icon.width, icon.height), (16, 16));
+
+        assert!(largest_icon(values(u32::MAX, u32::MAX, 0).into_iter()).is_none());
+        assert_eq!(MAX_ICON_PIXELS, 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn matches_instance_or_class_without_case() {
+        let wm_class = WmClass {
+            instance: "Minecraft 1.21.1".into(),
+            class: "Minecraft".into(),
+        };
+
+        assert!(wm_class.matches("Minecraft 1.21.1"));
+        assert!(wm_class.matches("minecraft"));
+        assert!(wm_class.matches("  Minecraft\n"));
+        assert!(!wm_class.matches("Mine"));
+        assert!(!wm_class.matches(""));
+    }
+}

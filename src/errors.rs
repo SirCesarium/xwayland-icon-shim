@@ -79,3 +79,33 @@ pub fn describe(err: &dyn StdError) -> String {
 
     described
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Error as IoError;
+    use std::io::ErrorKind;
+    use std::path::PathBuf;
+
+    use super::{Error, describe};
+
+    #[test]
+    fn describe_joins_the_whole_chain() {
+        let error = Error::Read {
+            path: PathBuf::from("/tmp/entry.desktop"),
+            source: IoError::from(ErrorKind::PermissionDenied),
+        };
+
+        let described = describe(&error);
+
+        assert!(described.starts_with("failed to read /tmp/entry.desktop"));
+        assert!(described.contains("caused by: permission denied"));
+        assert_eq!(described.lines().count(), 2);
+    }
+
+    #[test]
+    fn describe_handles_errors_without_a_source() {
+        let described = describe(&Error::MissingHome);
+
+        assert_eq!(described, "HOME is not set");
+    }
+}

@@ -17,6 +17,9 @@ mod shim;
 mod x11;
 mod xdg;
 
+#[cfg(test)]
+mod test_support;
+
 fn main() -> ExitCode {
     let command = Cli::parse();
 

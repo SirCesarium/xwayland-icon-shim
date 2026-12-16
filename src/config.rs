@@ -24,15 +24,15 @@ ttl_days = 30
 log_level = \"info\"
 ";
 
-#[derive(Deserialize)]
-#[serde(default)]
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub ignore: Vec<String>,
     pub ttl_days: u64,
     pub log_level: LogLevel,
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
     Error,
@@ -107,4 +107,83 @@ fn write_template(path: &PathBuf) -> Result<(), Error> {
         path: path.clone(),
         source,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::read_to_string;
+    use std::time::Duration;
+
+    use toml::from_str;
+
+    use super::{Config, LogLevel, TEMPLATE, write_template};
+    use crate::test_support::TempDir;
+
+    #[test]
+    fn an_empty_file_uses_the_defaults() {
+        let config: Config = from_str("").unwrap();
+
+        assert_eq!(config.ttl_days, 30);
+        assert_eq!(config.log_level, LogLevel::Info);
+        assert!(config.ignore.is_empty());
+        assert_eq!(config.max_age(), Some(Duration::from_secs(30 * 86_400)));
+    }
+
+    #[test]
+    fn the_written_template_has_the_defaults() {
+        let dir = TempDir::new();
+        let path = dir.path().join("config.toml");
+
+        write_template(&path).unwrap();
+
+        let written: Config = from_str(&read_to_string(&path).unwrap()).unwrap();
+        let defaults: Config = from_str(TEMPLATE).unwrap();
+
+        assert_eq!(written.ttl_days, defaults.ttl_days);
+        assert_eq!(written.log_level, defaults.log_level);
+        assert_eq!(written.ignore, defaults.ignore);
+    }
+
+    #[test]
+    fn rejects_misspelled_keys() {
+        assert!(from_str::<Config>("ttl_day = 1").is_err());
+        assert!(from_str::<Config>("log_level = \"info\"\nnoise = true").is_err());
+    }
+
+    #[test]
+    fn reports_the_valid_log_levels() {
+        let error = from_str::<Config>("log_level = \"trace\"")
+            .unwrap_err()
+            .to_string();
+
+        for level in ["error", "warn", "info", "debug"] {
+            assert!(error.contains(level), "{error} is missing {level}");
+        }
+    }
+
+    #[test]
+    fn ignores_are_case_insensitive_and_trimmed() {
+        let config: Config = from_str("ignore = [\"ShimTest\", \"wineboot.exe\"]").unwrap();
+
+        assert!(config.ignores("shimtest"));
+        assert!(config.ignores("  ShimTest "));
+        assert!(config.ignores("WINEBOOT.EXE"));
+        assert!(!config.ignores("Shim"));
+        assert!(!config.ignores(""));
+    }
+
+    #[test]
+    fn ttl_zero_disables_expiry_and_one_means_a_day() {
+        let never: Config = from_str("ttl_days = 0").unwrap();
+        let day: Config = from_str("ttl_days = 1").unwrap();
+
+        assert_eq!(never.max_age(), None);
+        assert_eq!(day.max_age(), Some(Duration::from_secs(86_400)));
+    }
+
+    #[test]
+    fn rejects_negative_and_fractional_ttl() {
+        assert!(from_str::<Config>("ttl_days = -1").is_err());
+        assert!(from_str::<Config>("ttl_days = 1.5").is_err());
+    }
 }

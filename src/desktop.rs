@@ -14,7 +14,7 @@ const CHECKSUM: &str = "X-XWAYLAND-ICON-SHIM-CHECKSUM";
 const FORMAT: &str = "X-XWAYLAND-ICON-SHIM-FORMAT";
 const FORMAT_VERSION: u32 = 1;
 
-pub fn write_entry(wm_class: &str, icon: &Path) -> Result<Option<PathBuf>, Error> {
+pub fn write_entry(dir: &Path, wm_class: &str, icon: &Path) -> Result<Option<PathBuf>, Error> {
     if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
         return Err(Error::InvalidWmClass(wm_class.to_owned()));
     }
@@ -23,7 +23,6 @@ pub fn write_entry(wm_class: &str, icon: &Path) -> Result<Option<PathBuf>, Error
         return Err(Error::RelativeIconPath(icon.to_path_buf()));
     }
 
-    let dir = applications_dir()?;
     let name = entry_name(wm_class);
     let target = dir.join(&name);
 
@@ -34,8 +33,8 @@ pub fn write_entry(wm_class: &str, icon: &Path) -> Result<Option<PathBuf>, Error
         return Ok(None);
     }
 
-    create_dir_all(&dir).map_err(|source| Error::Write {
-        path: dir.clone(),
+    create_dir_all(dir).map_err(|source| Error::Write {
+        path: dir.to_path_buf(),
         source,
     })?;
 
@@ -176,14 +175,15 @@ fn expired(body: &str, max_age: Option<Duration>) -> bool {
     now.saturating_sub(generated) > max_age.as_secs()
 }
 
-pub fn entry_path(wm_class: &str) -> Result<PathBuf, Error> {
-    Ok(applications_dir()?.join(entry_name(wm_class)))
+pub fn entry_path(dir: &Path, wm_class: &str) -> Result<PathBuf, Error> {
+    Ok(dir.join(entry_name(wm_class)))
 }
 
 fn entry_name(wm_class: &str) -> String {
     format!("xwayland-icon-shim-{}.desktop", entry_id(wm_class))
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum EntryState {
     Missing,
     Current,
@@ -191,8 +191,8 @@ pub enum EntryState {
     Stale,
 }
 
-pub fn state(wm_class: &str, max_age: Option<Duration>) -> Result<EntryState, Error> {
-    let Some(body) = read_optional(&entry_path(wm_class)?)? else {
+pub fn state(dir: &Path, wm_class: &str, max_age: Option<Duration>) -> Result<EntryState, Error> {
+    let Some(body) = read_optional(&entry_path(dir, wm_class)?)? else {
         return Ok(EntryState::Missing);
     };
 
@@ -256,15 +256,18 @@ pub struct Generated {
     pub path: PathBuf,
 }
 
-pub fn generated_entries() -> Result<Vec<Generated>, Error> {
+pub fn generated_entries(dir: &Path) -> Result<Vec<Generated>, Error> {
     let mut generated = Vec::new();
 
-    let dir = applications_dir()?;
-
-    let files = match read_dir(&dir) {
+    let files = match read_dir(dir) {
         Ok(files) => files,
         Err(source) if source.kind() == ErrorKind::NotFound => return Ok(generated),
-        Err(source) => return Err(Error::Read { path: dir, source }),
+        Err(source) => {
+            return Err(Error::Read {
+                path: dir.to_path_buf(),
+                source,
+            });
+        }
     };
 
     for file in files.flatten() {
@@ -325,9 +328,9 @@ struct Known {
 }
 
 impl Index {
-    pub fn load() -> Result<Self, Error> {
+    pub fn load(dirs: Vec<PathBuf>) -> Result<Self, Error> {
         let mut index = Self {
-            dirs: application_dirs()?,
+            dirs,
             files: HashMap::new(),
         };
 
@@ -440,7 +443,7 @@ fn read_optional(path: &Path) -> Result<Option<String>, Error> {
     }
 }
 
-fn application_dirs() -> Result<Vec<PathBuf>, Error> {
+pub fn application_dirs() -> Result<Vec<PathBuf>, Error> {
     let mut dirs = vec![applications_dir()?];
 
     let data_dirs =
@@ -451,4 +454,442 @@ fn application_dirs() -> Result<Vec<PathBuf>, Error> {
     }
 
     Ok(dirs)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{
+        Permissions, metadata, read_dir, read_to_string, remove_file, set_permissions, write,
+    };
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::thread::sleep;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use super::{
+        CHECKSUM, EntryState, FORMAT, GENERATED, Index, contents, entry_id, escape, expired,
+        generated_entries, is_unmodified, state, unescape, write_entry,
+    };
+    use crate::errors::Error;
+    use crate::test_support::TempDir;
+
+    fn icon() -> PathBuf {
+        PathBuf::from("/icons/test.png")
+    }
+
+    fn now() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    fn generation(body: &str, seconds: u64) -> String {
+        body.lines()
+            .map(|line| {
+                if line.starts_with(GENERATED) {
+                    format!("{GENERATED}={seconds}")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn without(body: &str, key: &str) -> String {
+        body.lines()
+            .filter(|line| !line.starts_with(key))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn drop_read_permission(path: &Path) -> bool {
+        let mut permissions = metadata(path).unwrap().permissions();
+
+        permissions.set_mode(0o000);
+
+        set_permissions(path, permissions).unwrap();
+
+        read_to_string(path).is_err()
+    }
+
+    fn restore_permissions(path: &Path) {
+        set_permissions(path, Permissions::from_mode(0o644)).unwrap();
+    }
+
+    #[test]
+    fn rejects_classes_that_cannot_be_written() {
+        let dir = TempDir::new();
+
+        for class in ["", "line\nbreak", "bell\u{7}", "tab\there"] {
+            let result = write_entry(dir.path(), class, &icon());
+
+            assert!(
+                matches!(result, Err(Error::InvalidWmClass(_))),
+                "{class:?} should have been rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_relative_icon_paths() {
+        let dir = TempDir::new();
+
+        let result = write_entry(dir.path(), "ShimTest", Path::new("icons/test.png"));
+
+        assert!(matches!(result, Err(Error::RelativeIconPath(_))));
+    }
+
+    #[test]
+    fn writes_a_valid_entry() {
+        let dir = TempDir::new();
+
+        let path = write_entry(dir.path(), "ShimTest", &icon())
+            .unwrap()
+            .unwrap();
+        let body = read_to_string(&path).unwrap();
+
+        assert!(body.starts_with("[Desktop Entry]\n"));
+        assert!(body.contains("\nName=ShimTest\n"));
+        assert!(body.contains("\nStartupWMClass=ShimTest\n"));
+        assert!(body.contains("\nIcon=/icons/test.png\n"));
+        assert!(body.contains("\nNoDisplay=true\n"));
+        assert!(body.contains("\nExec=true\n"));
+        assert!(body.contains(&format!("\n{CHECKSUM}=")));
+    }
+
+    #[test]
+    fn leaves_no_temporary_file_behind() {
+        let dir = TempDir::new();
+
+        write_entry(dir.path(), "ShimTest", &icon()).unwrap();
+
+        let leftovers = read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|file| file.path().extension().and_then(|ext| ext.to_str()) == Some("tmp"))
+            .count();
+
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn never_rewrites_an_entry_the_user_edited() {
+        let dir = TempDir::new();
+
+        let path = write_entry(dir.path(), "ShimTest", &icon())
+            .unwrap()
+            .unwrap();
+
+        let edited = read_to_string(&path)
+            .unwrap()
+            .replace("Name=ShimTest", "Name=Tocado");
+
+        write(&path, &edited).unwrap();
+
+        assert!(
+            write_entry(dir.path(), "ShimTest", &icon())
+                .unwrap()
+                .is_none()
+        );
+
+        assert_eq!(read_to_string(&path).unwrap(), edited);
+    }
+
+    #[test]
+    fn recreates_an_entry_that_was_deleted() {
+        let dir = TempDir::new();
+
+        let path = write_entry(dir.path(), "ShimTest", &icon())
+            .unwrap()
+            .unwrap();
+
+        remove_file(&path).unwrap();
+
+        let again = write_entry(dir.path(), "ShimTest", &icon()).unwrap();
+
+        assert_eq!(again, Some(path.clone()));
+        assert!(read_to_string(&path).unwrap().contains("\nName=ShimTest\n"));
+    }
+
+    #[test]
+    fn adopts_an_entry_from_a_previous_format() {
+        let dir = TempDir::new();
+
+        let path = write_entry(dir.path(), "ShimTest", &icon())
+            .unwrap()
+            .unwrap();
+        let legacy = without(&without(&read_to_string(&path).unwrap(), CHECKSUM), FORMAT);
+
+        write(&path, &legacy).unwrap();
+
+        assert!(matches!(
+            state(dir.path(), "ShimTest", None).unwrap(),
+            EntryState::Stale
+        ));
+
+        assert!(
+            write_entry(dir.path(), "ShimTest", &icon())
+                .unwrap()
+                .is_some()
+        );
+
+        assert!(is_unmodified(&read_to_string(&path).unwrap()));
+    }
+
+    #[test]
+    fn checksum_catches_any_edit_but_the_volatile_keys() {
+        let body = contents("ShimTest", &icon());
+
+        assert!(is_unmodified(&body));
+
+        for tampered in [
+            body.replace("NoDisplay=true", "NoDisplay=false"),
+            body.replace("Name=ShimTest", "Name=Other"),
+            body.replace("/icons/test.png", "/icons/other.png"),
+            format!("{body}X-Extra=1\n"),
+            without(&body, "Exec"),
+        ] {
+            assert_ne!(tampered, body);
+            assert!(!is_unmodified(&tampered), "{tampered:?} was accepted");
+        }
+
+        assert!(is_unmodified(&generation(&body, now() + 1_000)));
+    }
+
+    #[test]
+    fn expiration_respects_the_boundary_and_garbage() {
+        let body = contents("ShimTest", &icon());
+        let fresh = generation(&body, now());
+
+        assert!(!expired(&fresh, Some(Duration::ZERO)));
+        assert!(!expired(&fresh, None));
+
+        assert!(expired(
+            &generation(&body, now().saturating_sub(1)),
+            Some(Duration::ZERO)
+        ));
+
+        assert!(!expired(&generation(&body, now().saturating_sub(1)), None));
+
+        assert!(expired(
+            &without(&body, GENERATED),
+            Some(Duration::from_secs(86_400))
+        ));
+
+        let garbage = body.lines().map(|line| {
+            if line.starts_with(GENERATED) {
+                format!("{GENERATED}=not-a-number")
+            } else {
+                line.to_owned()
+            }
+        });
+
+        assert!(expired(
+            &garbage.collect::<Vec<_>>().join("\n"),
+            Some(Duration::ZERO)
+        ));
+    }
+
+    #[test]
+    fn state_separates_the_four_kinds_of_entry() {
+        let dir = TempDir::new();
+        let day = Duration::from_secs(86_400);
+
+        assert_eq!(
+            state(dir.path(), "ShimTest", None).unwrap(),
+            EntryState::Missing
+        );
+
+        let path = write_entry(dir.path(), "ShimTest", &icon())
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            state(dir.path(), "ShimTest", None).unwrap(),
+            EntryState::Current
+        );
+
+        let body = read_to_string(&path).unwrap();
+
+        write(&path, generation(&body, now().saturating_sub(86_000))).unwrap();
+
+        assert_eq!(
+            state(dir.path(), "ShimTest", Some(day)).unwrap(),
+            EntryState::Current
+        );
+
+        write(&path, generation(&body, now().saturating_sub(90_000))).unwrap();
+
+        assert_eq!(
+            state(dir.path(), "ShimTest", Some(day)).unwrap(),
+            EntryState::Stale
+        );
+
+        let downgraded =
+            without(&body, CHECKSUM).replace(&format!("{FORMAT}=1"), &format!("{FORMAT}=0"));
+
+        write(&path, downgraded).unwrap();
+
+        assert_eq!(
+            state(dir.path(), "ShimTest", None).unwrap(),
+            EntryState::Stale
+        );
+
+        write(&path, body.replace("Name=ShimTest", "Name=Tocado")).unwrap();
+
+        assert_eq!(
+            state(dir.path(), "ShimTest", None).unwrap(),
+            EntryState::Blocked
+        );
+    }
+
+    #[test]
+    fn escapes_round_trip_through_the_file() {
+        let dir = TempDir::new();
+        let class = "Shim\\Test;with=equals and ñ";
+
+        assert_eq!(unescape(&escape(class)), class);
+
+        let path = write_entry(dir.path(), class, &icon()).unwrap().unwrap();
+        let body = read_to_string(&path).unwrap();
+
+        assert!(body.contains("\nName=Shim\\\\Test;with=equals and ñ\n"));
+
+        let entries = generated_entries(dir.path()).unwrap();
+
+        assert_eq!(entries[0].class, class);
+    }
+
+    #[test]
+    fn entry_ids_are_stable_and_disambiguate_slugs() {
+        assert_eq!(entry_id("Minecraft 1.21.1"), "minecraft-1-21-1-4034c40f");
+        assert_eq!(entry_id("ShimTest"), "shimtest-be0894cc");
+        assert_eq!(entry_id("ShimTest"), entry_id("ShimTest"));
+
+        assert_ne!(entry_id("A B"), entry_id("A/B"));
+        assert_ne!(entry_id("A B"), entry_id("a_b"));
+    }
+
+    #[test]
+    fn generated_entries_lists_only_ours_and_unescapes_them() {
+        let dir = TempDir::new();
+
+        write_entry(dir.path(), "Zeta", &icon()).unwrap();
+        write_entry(dir.path(), "alpha\\one", &icon()).unwrap();
+
+        write(
+            dir.path().join("foreign.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Foreign\nExec=true\n",
+        )
+        .unwrap();
+
+        write(dir.path().join("notes.txt"), "not a desktop entry").unwrap();
+
+        let entries = generated_entries(dir.path()).unwrap();
+
+        let classes: Vec<&str> = entries.iter().map(|entry| entry.class.as_str()).collect();
+
+        assert_eq!(classes, ["alpha\\one", "Zeta"]);
+        assert!(entries[0].icon.ends_with("test.png"));
+        assert_eq!(entries[0].path.extension().unwrap(), "desktop");
+    }
+
+    #[test]
+    fn detects_in_place_edits_of_foreign_entries() {
+        let dir = TempDir::new();
+        let path = dir.path().join("otra.desktop");
+
+        write(&path, "StartupWMClass=OtraApp\n").unwrap();
+
+        let mut index = Index::load(vec![dir.path().to_path_buf()]).unwrap();
+
+        assert!(index.covers("OtraApp").unwrap());
+        assert!(!index.covers("ShimApp").unwrap());
+
+        sleep(Duration::from_millis(20));
+
+        write(&path, "StartupWMClass=ShimApp\n").unwrap();
+
+        assert!(index.covers("ShimApp").unwrap());
+        assert!(!index.covers("OtraApp").unwrap());
+    }
+
+    #[test]
+    fn index_matches_ids_classes_and_ignores_our_own_entries() {
+        let dir = TempDir::new();
+
+        write(
+            dir.path().join("Slack.desktop"),
+            "StartupWMClass=SlackDesktop\n",
+        )
+        .unwrap();
+
+        let mut index = Index::load(vec![dir.path().to_path_buf()]).unwrap();
+
+        assert!(index.covers("slack").unwrap());
+        assert!(index.covers("slackdesktop").unwrap());
+        assert!(!index.covers("Slack Desktop").unwrap());
+
+        write_entry(dir.path(), "ShimTest", &icon()).unwrap();
+
+        assert!(!index.covers("ShimTest").unwrap());
+    }
+
+    #[test]
+    fn index_tolerates_missing_directories_and_reads_every_dir() {
+        let first = TempDir::new();
+        let second = TempDir::new();
+
+        write(
+            second.path().join("remote.desktop"),
+            "StartupWMClass=RemoteApp\n",
+        )
+        .unwrap();
+
+        let mut index = Index::load(vec![
+            first.path().join("does-not-exist"),
+            second.path().to_path_buf(),
+        ])
+        .unwrap();
+
+        assert!(index.covers("RemoteApp").unwrap());
+        assert!(!index.covers("Other").unwrap());
+    }
+
+    #[test]
+    fn permission_denied_is_an_error_not_a_missing_file() {
+        let dir = TempDir::new();
+
+        let path = write_entry(dir.path(), "ShimTest", &icon())
+            .unwrap()
+            .unwrap();
+
+        if !drop_read_permission(&path) {
+            return;
+        }
+
+        assert!(matches!(
+            state(dir.path(), "ShimTest", None),
+            Err(Error::Read { .. })
+        ));
+
+        assert!(matches!(
+            write_entry(dir.path(), "ShimTest", &icon()),
+            Err(Error::Read { .. })
+        ));
+
+        assert!(matches!(
+            generated_entries(dir.path()),
+            Err(Error::Read { .. })
+        ));
+
+        assert!(matches!(
+            Index::load(vec![dir.path().to_path_buf()]),
+            Err(Error::Read { .. })
+        ));
+
+        restore_permissions(&path);
+    }
 }

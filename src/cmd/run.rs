@@ -11,7 +11,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 
 use crate::config::Config;
-use crate::desktop::Index;
+use crate::desktop::{self, Index};
 use crate::errors::{Error, describe};
 use crate::shim::Options;
 use crate::{log, shim, x11};
@@ -34,7 +34,7 @@ pub fn run() -> Result<(), Error> {
     let icon_atom = conn.intern_atom(false, b"_NET_WM_ICON")?.reply()?.atom;
     let wm_class_atom = conn.intern_atom(false, b"WM_CLASS")?.reply()?.atom;
 
-    let mut index = Index::load()?;
+    let mut index = Index::load(desktop::application_dirs()?)?;
     let options = Options {
         class: None,
         force: false,
