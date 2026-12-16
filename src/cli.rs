@@ -9,6 +9,9 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    #[command(about = "Install a systemd user unit for this binary")]
+    Install,
+
     #[command(about = "List XWayland windows")]
     List,
 

@@ -25,6 +25,9 @@ pub enum Error {
     #[error("HOME is not set")]
     MissingHome,
 
+    #[error("could not locate the running executable")]
+    LocateExecutable(#[source] IoError),
+
     #[error("failed to write {}", .path.display())]
     Write {
         path: PathBuf,
