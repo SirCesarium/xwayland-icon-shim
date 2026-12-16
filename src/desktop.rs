@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
-use std::fs::{create_dir_all, metadata, read_dir, read_to_string, rename, write};
+use std::fs::{create_dir_all, read_dir, read_to_string, rename, write};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,12 +14,7 @@ const CHECKSUM: &str = "X-XWAYLAND-ICON-SHIM-CHECKSUM";
 const FORMAT: &str = "X-XWAYLAND-ICON-SHIM-FORMAT";
 const FORMAT_VERSION: u32 = 1;
 
-pub struct Policy {
-    pub max_age: Option<Duration>,
-    pub force: bool,
-}
-
-pub fn write_entry(wm_class: &str, icon: &Path, policy: &Policy) -> Result<PathBuf, Error> {
+pub fn write_entry(wm_class: &str, icon: &Path) -> Result<Option<PathBuf>, Error> {
     if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
         return Err(Error::InvalidWmClass(wm_class.to_owned()));
     }
@@ -29,30 +24,24 @@ pub fn write_entry(wm_class: &str, icon: &Path, policy: &Policy) -> Result<PathB
     }
 
     let dir = applications_dir()?;
+    let name = entry_name(wm_class);
+    let target = dir.join(&name);
+
+    let edited = read_optional(&target)?
+        .is_some_and(|existing| !is_ours(&existing) || !is_unmodified(&existing));
+
+    if edited {
+        return Ok(None);
+    }
+
     create_dir_all(&dir).map_err(|source| Error::Write {
         path: dir.clone(),
         source,
     })?;
 
-    let name = entry_name(wm_class);
-    let target = dir.join(&name);
     let temp = dir.join(format!(".{name}.tmp"));
 
-    let body = contents(wm_class, icon);
-
-    if let Ok(existing) = read_to_string(&target) {
-        let identical = without_generated(&existing) == without_generated(&body);
-
-        if identical && !policy.force && !expired(&existing, policy.max_age) {
-            return Ok(target);
-        }
-
-        if !is_ours(&existing) || !is_unmodified(&existing) {
-            return Ok(target);
-        }
-    }
-
-    write(&temp, body).map_err(|source| Error::Write {
+    write(&temp, contents(wm_class, icon)).map_err(|source| Error::Write {
         path: temp.clone(),
         source,
     })?;
@@ -62,11 +51,12 @@ pub fn write_entry(wm_class: &str, icon: &Path, policy: &Policy) -> Result<PathB
         source,
     })?;
 
-    Ok(target)
+    Ok(Some(target))
 }
 
 fn contents(wm_class: &str, icon: &Path) -> String {
-    let icon = icon.to_string_lossy();
+    let class = escape(wm_class);
+    let icon = escape(&icon.to_string_lossy());
     let generated_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
@@ -75,10 +65,10 @@ fn contents(wm_class: &str, icon: &Path) -> String {
     let body = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name={wm_class}\n\
+         Name={class}\n\
          Exec=true\n\
          Icon={icon}\n\
-         StartupWMClass={wm_class}\n\
+         StartupWMClass={class}\n\
          NoDisplay=true\n\
          {MARKER}=1\n\
          {FORMAT}={FORMAT_VERSION}\n\
@@ -88,15 +78,47 @@ fn contents(wm_class: &str, icon: &Path) -> String {
     format!("{body}{CHECKSUM}={}\n", checksum(&body))
 }
 
-fn checksum(body: &str) -> String {
-    format!("{:08x}", hash(&without_volatile(body)))
+fn escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            '\t' => escaped.push_str("\\t"),
+            '\r' => escaped.push_str("\\r"),
+            _ => escaped.push(ch),
+        }
+    }
+
+    escaped
 }
 
-fn without_generated(body: &str) -> String {
-    body.lines()
-        .filter(|line| !line.trim_start().starts_with(GENERATED))
-        .collect::<Vec<_>>()
-        .join("\n")
+fn unescape(value: &str) -> String {
+    let mut plain = String::with_capacity(value.len());
+    let mut chars = value.chars();
+
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            plain.push(ch);
+            continue;
+        }
+
+        match chars.next() {
+            Some('s') => plain.push(' '),
+            Some('n') => plain.push('\n'),
+            Some('t') => plain.push('\t'),
+            Some('r') => plain.push('\r'),
+            Some(other) => plain.push(other),
+            None => plain.push('\\'),
+        }
+    }
+
+    plain
+}
+
+fn checksum(body: &str) -> String {
+    format!("{:08x}", hash(&without_volatile(body)))
 }
 
 fn without_volatile(body: &str) -> String {
@@ -263,9 +285,8 @@ pub fn generated_entries() -> Result<Vec<Generated>, Error> {
         let class = body
             .lines()
             .find_map(|line| line.strip_prefix("StartupWMClass="))
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned();
+            .map(|value| unescape(value.trim()))
+            .unwrap_or_default();
 
         let icon = body
             .lines()
@@ -293,12 +314,12 @@ fn is_ours(body: &str) -> bool {
 
 pub struct Index {
     dirs: Vec<PathBuf>,
-    stamps: Vec<Option<SystemTime>>,
     files: HashMap<PathBuf, Known>,
 }
 
 struct Known {
     modified: Option<SystemTime>,
+    len: u64,
     id: String,
     startup: Option<String>,
 }
@@ -307,7 +328,6 @@ impl Index {
     pub fn load() -> Result<Self, Error> {
         let mut index = Self {
             dirs: application_dirs()?,
-            stamps: Vec::new(),
             files: HashMap::new(),
         };
 
@@ -328,22 +348,6 @@ impl Index {
     }
 
     fn refresh(&mut self) -> Result<(), Error> {
-        let stamps = self.directory_stamps();
-
-        if stamps == self.stamps {
-            return Ok(());
-        }
-
-        self.stamps = stamps;
-
-        self.rescan()
-    }
-
-    fn directory_stamps(&self) -> Vec<Option<SystemTime>> {
-        self.dirs.iter().map(|dir| modified(dir)).collect()
-    }
-
-    fn rescan(&mut self) -> Result<(), Error> {
         let mut seen = HashSet::new();
 
         for dir in &self.dirs {
@@ -371,19 +375,17 @@ impl Index {
 
                 seen.insert(path.clone());
 
-                let modified = file
-                    .metadata()
-                    .map_err(|source| Error::Read {
-                        path: path.clone(),
-                        source,
-                    })?
-                    .modified()
-                    .ok();
+                let meta = file.metadata().map_err(|source| Error::Read {
+                    path: path.clone(),
+                    source,
+                })?;
+
+                let modified = meta.modified().ok();
 
                 if self
                     .files
                     .get(&path)
-                    .is_some_and(|known| known.modified == modified)
+                    .is_some_and(|known| known.modified == modified && known.len == meta.len())
                 {
                     continue;
                 }
@@ -407,12 +409,13 @@ impl Index {
                 let startup = body
                     .lines()
                     .find_map(|line| line.strip_prefix("StartupWMClass="))
-                    .map(|value| value.trim().to_ascii_lowercase());
+                    .map(|value| unescape(value.trim()).to_ascii_lowercase());
 
                 self.files.insert(
                     path,
                     Known {
                         modified,
+                        len: meta.len(),
                         id,
                         startup,
                     },
@@ -435,10 +438,6 @@ fn read_optional(path: &Path) -> Result<Option<String>, Error> {
             source,
         }),
     }
-}
-
-fn modified(dir: &Path) -> Option<SystemTime> {
-    metadata(dir).and_then(|meta| meta.modified()).ok()
 }
 
 fn application_dirs() -> Result<Vec<PathBuf>, Error> {

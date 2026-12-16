@@ -13,7 +13,7 @@ mod desktop;
 mod errors;
 mod log;
 mod png;
-mod sync;
+mod shim;
 mod x11;
 mod xdg;
 

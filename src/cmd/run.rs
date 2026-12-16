@@ -13,8 +13,8 @@ use x11rb::rust_connection::RustConnection;
 use crate::config::Config;
 use crate::desktop::Index;
 use crate::errors::{Error, describe};
-use crate::sync::Options;
-use crate::{log, sync, x11};
+use crate::shim::Options;
+use crate::{log, shim, x11};
 
 const SWEEP: Duration = Duration::from_secs(3_600);
 
@@ -42,7 +42,7 @@ pub fn run() -> Result<(), Error> {
 
     warn(
         "syncing open windows",
-        sync::all(&conn, root, &mut index, &config, &options).map(drop),
+        shim::sync_all(&conn, root, &mut index, &config, &options).map(drop),
     );
 
     log::info(format_args!("watching for XWayland windows"));
@@ -69,7 +69,7 @@ pub fn run() -> Result<(), Error> {
         if now >= next_sweep {
             log::debug(format_args!("sweeping open windows"));
 
-            let result = sync::all(&conn, root, &mut index, &config, &options).map(drop);
+            let result = shim::sync_all(&conn, root, &mut index, &config, &options).map(drop);
 
             warn("sweeping open windows", result);
 
@@ -136,7 +136,7 @@ fn handle(
 
             log::debug(format_args!("{atom} changed on {:#x}", event.window));
 
-            let result = sync::window(conn, event.window, index, config, options).map(drop);
+            let result = shim::sync_window(conn, event.window, index, config, options).map(drop);
 
             warn("handling property change", result);
         }
@@ -161,7 +161,7 @@ fn created(
     )?
     .check()?;
 
-    sync::window(conn, event.window, index, config, options).map(drop)
+    shim::sync_window(conn, event.window, index, config, options).map(drop)
 }
 
 fn warn<T>(what: &str, result: Result<T, Error>) {

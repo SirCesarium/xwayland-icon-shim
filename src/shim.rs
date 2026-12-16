@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use x11rb::{protocol::xproto::Window, rust_connection::RustConnection};
 
 use crate::config::Config;
-use crate::desktop::{EntryState, Index, Policy};
+use crate::desktop::{self, EntryState, Index};
 use crate::errors::Error;
-use crate::{desktop, png, x11};
+use crate::{png, x11};
 
 pub struct Options {
     pub class: Option<String>,
@@ -20,7 +20,7 @@ impl Options {
     }
 }
 
-pub fn window(
+pub fn sync_window(
     conn: &RustConnection,
     win: Window,
     index: &mut Index,
@@ -31,11 +31,7 @@ pub fn window(
         return Ok(None);
     };
 
-    if !options.wants(&wm_class) {
-        return Ok(None);
-    }
-
-    if config.ignores(&wm_class.class) {
+    if !options.wants(&wm_class) || config.ignores(&wm_class.class) {
         return Ok(None);
     }
 
@@ -43,13 +39,8 @@ pub fn window(
         return Ok(None);
     }
 
-    let policy = Policy {
-        max_age: config.max_age(),
-        force: options.force,
-    };
-
-    if !policy.force {
-        let state = desktop::state(&wm_class.class, policy.max_age)?;
+    if !options.force {
+        let state = desktop::state(&wm_class.class, config.max_age())?;
 
         if matches!(state, EntryState::Current | EntryState::Blocked) {
             return Ok(None);
@@ -69,14 +60,10 @@ pub fn window(
 
     png::write(&icon_path, &icon)?;
 
-    Ok(Some(desktop::write_entry(
-        &wm_class.class,
-        &icon_path,
-        &policy,
-    )?))
+    desktop::write_entry(&wm_class.class, &icon_path)
 }
 
-pub fn all(
+pub fn sync_all(
     conn: &RustConnection,
     root: Window,
     index: &mut Index,
@@ -86,7 +73,7 @@ pub fn all(
     let mut synced = 0;
 
     for win in x11::client_list(conn, root)? {
-        if window(conn, win, index, config, options)?.is_some() {
+        if sync_window(conn, win, index, config, options)?.is_some() {
             synced += 1;
         }
     }
