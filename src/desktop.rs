@@ -8,6 +8,7 @@ use crate::errors::Error;
 
 const MARKER: &str = "X-XWAYLAND-ICON-SHIM";
 const GENERATED: &str = "X-XWAYLAND-ICON-SHIM-GENERATED";
+const CHECKSUM: &str = "X-XWAYLAND-ICON-SHIM-CHECKSUM";
 
 pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
     if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
@@ -30,10 +31,14 @@ pub fn write_entry(wm_class: &str, icon: &Path) -> Result<PathBuf, Error> {
 
     let body = contents(wm_class, icon);
 
-    if let Ok(existing) = read_to_string(&target)
-        && without_stamp(&existing) == without_stamp(&body)
-    {
-        return Ok(target);
+    if let Ok(existing) = read_to_string(&target) {
+        if without_generated(&existing) == without_generated(&body) {
+            return Ok(target);
+        }
+
+        if !is_ours(&existing) || !is_unmodified(&existing) {
+            return Ok(target);
+        }
     }
 
     write(&temp, body).map_err(|source| Error::Write {
@@ -56,7 +61,7 @@ fn contents(wm_class: &str, icon: &Path) -> String {
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or_default();
 
-    format!(
+    let body = format!(
         "[Desktop Entry]\n\
          Type=Application\n\
          Name={wm_class}\n\
@@ -65,14 +70,44 @@ fn contents(wm_class: &str, icon: &Path) -> String {
          NoDisplay=true\n\
          {MARKER}=1\n\
          {GENERATED}={generated_at}\n"
-    )
+    );
+
+    format!("{body}{CHECKSUM}={}\n", checksum(&body))
 }
 
-fn without_stamp(body: &str) -> String {
+fn checksum(body: &str) -> String {
+    format!("{:08x}", hash(&without_volatile(body)))
+}
+
+fn without_generated(body: &str) -> String {
     body.lines()
         .filter(|line| !line.trim_start().starts_with(GENERATED))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn without_volatile(body: &str) -> String {
+    body.lines()
+        .filter(|line| {
+            let line = line.trim_start();
+
+            !line.starts_with(GENERATED) && !line.starts_with(CHECKSUM)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn is_unmodified(body: &str) -> bool {
+    let prefix = format!("{CHECKSUM}=");
+
+    let Some(stored) = body
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(&prefix))
+    else {
+        return true;
+    };
+
+    stored.trim() == checksum(body)
 }
 
 pub fn applications_dir() -> Result<PathBuf, Error> {
