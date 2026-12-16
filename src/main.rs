@@ -6,6 +6,7 @@ use crate::cli::Cli;
 use crate::cmd::dispatch;
 use crate::errors::describe;
 
+mod aliases;
 mod cli;
 mod cmd;
 mod config;

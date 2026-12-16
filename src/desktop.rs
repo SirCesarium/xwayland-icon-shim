@@ -15,12 +15,28 @@ const FORMAT: &str = "X-XWAYLAND-ICON-SHIM-FORMAT";
 const FORMAT_VERSION: u32 = 1;
 
 pub fn write_entry(dir: &Path, wm_class: &str, icon: &Path) -> Result<Option<PathBuf>, Error> {
-    if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
-        return Err(Error::InvalidWmClass(wm_class.to_owned()));
-    }
-
     if !icon.is_absolute() {
         return Err(Error::RelativeIconPath(icon.to_path_buf()));
+    }
+
+    write_inner(dir, wm_class, &icon.to_string_lossy())
+}
+
+pub fn write_named_entry(
+    dir: &Path,
+    wm_class: &str,
+    icon: &str,
+) -> Result<Option<PathBuf>, Error> {
+    if icon.is_empty() || icon.chars().any(char::is_control) {
+        return Err(Error::InvalidIconName(icon.to_owned()));
+    }
+
+    write_inner(dir, wm_class, icon)
+}
+
+fn write_inner(dir: &Path, wm_class: &str, icon: &str) -> Result<Option<PathBuf>, Error> {
+    if wm_class.is_empty() || wm_class.chars().any(char::is_control) {
+        return Err(Error::InvalidWmClass(wm_class.to_owned()));
     }
 
     let name = entry_name(wm_class);
@@ -53,9 +69,20 @@ pub fn write_entry(dir: &Path, wm_class: &str, icon: &Path) -> Result<Option<Pat
     Ok(Some(target))
 }
 
-fn contents(wm_class: &str, icon: &Path) -> String {
+pub fn entry_icon(dir: &Path, wm_class: &str) -> Result<Option<String>, Error> {
+    let Some(body) = read_optional(&entry_path(dir, wm_class)?)? else {
+        return Ok(None);
+    };
+
+    Ok(body
+        .lines()
+        .find_map(|line| line.strip_prefix("Icon="))
+        .map(|value| unescape(value.trim())))
+}
+
+fn contents(wm_class: &str, icon: &str) -> String {
     let class = escape(wm_class);
-    let icon = escape(&icon.to_string_lossy());
+    let icon = escape(icon);
     let generated_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
@@ -640,7 +667,7 @@ mod tests {
 
     #[test]
     fn checksum_catches_any_edit_but_the_volatile_keys() {
-        let body = contents("ShimTest", &icon());
+        let body = contents("ShimTest", &icon().to_string_lossy());
 
         assert!(is_unmodified(&body));
 
@@ -660,7 +687,7 @@ mod tests {
 
     #[test]
     fn expiration_respects_the_boundary_and_garbage() {
-        let body = contents("ShimTest", &icon());
+        let body = contents("ShimTest", &icon().to_string_lossy());
         let fresh = generation(&body, now());
 
         assert!(!expired(&fresh, Some(Duration::ZERO)));

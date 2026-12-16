@@ -10,6 +10,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
+use crate::aliases::Aliases;
 use crate::config::Config;
 use crate::desktop::{self, Index};
 use crate::errors::{Error, describe};
@@ -42,7 +43,7 @@ pub fn run() -> Result<(), Error> {
 
     warn(
         "syncing open windows",
-        shim::sync_all(&conn, root, &mut index, &config, &options).map(drop),
+        shim::sync_all(&conn, root, &mut index, &config, &aliases, &options).map(drop),
     );
 
     log::info(format_args!("watching for XWayland windows"));
@@ -56,6 +57,7 @@ pub fn run() -> Result<(), Error> {
                 event,
                 &mut index,
                 &config,
+                &aliases,
                 &options,
                 icon_atom,
                 wm_class_atom,
@@ -69,7 +71,7 @@ pub fn run() -> Result<(), Error> {
         if now >= next_sweep {
             log::debug(format_args!("sweeping open windows"));
 
-            let result = shim::sync_all(&conn, root, &mut index, &config, &options).map(drop);
+            let result = shim::sync_all(&conn, root, &mut index, &config, &aliases, &options).map(drop);
 
             warn("sweeping open windows", result);
 
@@ -115,6 +117,7 @@ fn handle(
     event: Event,
     index: &mut Index,
     config: &Config,
+    aliases: &Aliases,
     options: &Options,
     icon_atom: u32,
     wm_class_atom: u32,
@@ -123,7 +126,7 @@ fn handle(
         Event::CreateNotify(event) => {
             log::debug(format_args!("created window {:#x}", event.window));
 
-            let result = created(conn, &event, index, config, options);
+            let result = created(conn, &event, index, config, aliases, options);
 
             warn("handling new window", result);
         }
@@ -136,7 +139,8 @@ fn handle(
 
             log::debug(format_args!("{atom} changed on {:#x}", event.window));
 
-            let result = shim::sync_window(conn, event.window, index, config, options).map(drop);
+            let result =
+                shim::sync_window(conn, event.window, index, config, aliases, options).map(drop);
 
             warn("handling property change", result);
         }
@@ -149,6 +153,7 @@ fn created(
     event: &CreateNotifyEvent,
     index: &mut Index,
     config: &Config,
+    aliases: &Aliases,
     options: &Options,
 ) -> Result<(), Error> {
     if event.override_redirect {
@@ -161,7 +166,7 @@ fn created(
     )?
     .check()?;
 
-    shim::sync_window(conn, event.window, index, config, options).map(drop)
+    shim::sync_window(conn, event.window, index, config, aliases, options).map(drop)
 }
 
 fn warn<T>(what: &str, result: Result<T, Error>) {

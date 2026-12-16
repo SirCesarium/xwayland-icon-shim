@@ -24,6 +24,15 @@ pub enum Error {
     #[error("icon path is not absolute: {}", .0.display())]
     RelativeIconPath(PathBuf),
 
+    #[error("invalid icon name: {0:?}")]
+    InvalidIconName(String),
+
+    #[error("invalid alias pattern: {0:?}")]
+    InvalidAliasPattern(String),
+
+    #[error("invalid alias value for pattern {0:?}: use an icon name or false")]
+    InvalidAliasValue(String),
+
     #[error("HOME is not set")]
     MissingHome,
 
