@@ -74,7 +74,8 @@ mkdir -p "$bin_dir"
 install -m 755 "${tmp}/${name}-${release_version}-${target}/${name}" "${bin_dir}/${name}"
 
 "${bin_dir}/${name}" install
-systemctl --user enable --now "${name}"
+systemctl --user enable "${name}"
+systemctl --user restart "${name}"
 
 printf 'Installed %s to %s/%s\n' "$name" "$bin_dir" "$name"
 case ":${PATH}:" in
