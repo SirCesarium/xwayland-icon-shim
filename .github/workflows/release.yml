@@ -90,6 +90,7 @@ jobs:
 
       - name: Generate checksums
         run: |
+          cp install.sh dist/
           cd dist
           sha256sum * > SHA256SUMS
 

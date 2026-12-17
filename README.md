@@ -34,7 +34,7 @@ The releases page also ships `.deb` and `.rpm` packages for `x86_64` and `aarch6
 The installer resolves the latest release, verifies its checksum, installs to `~/.local/bin`, writes the systemd user unit and enables the service:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/SirCesarium/xwayland-icon-shim/main/install.sh | sh
+curl -fsSL https://github.com/SirCesarium/xwayland-icon-shim/releases/latest/download/install.sh | sh
 ```
 
 Set `BIN_DIR` to install elsewhere, or `VERSION=v0.1.1` to pin a release.
