@@ -59,7 +59,7 @@ systemctl --user enable --now xwayland-icon-shim
 
 ### Arch Linux
 
-There is no AUR package yet because new AUR account registration is temporarily closed. Until it reopens, Arch Linux users can install from GitHub Releases (tarball), from crates.io with `cargo install xwayland-icon-shim --locked`, or with the install script above.
+There is no AUR package yet because new AUR account registration is temporarily closed. Until it reopens, Arch Linux users can install from [GitHub Releases](#from-releases) (tarball), from [crates.io](#from-cratesio) with `cargo install xwayland-icon-shim --locked`, or with the [install script](#from-install-script) above.
 
 ### Fedora
 
