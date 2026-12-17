@@ -12,17 +12,20 @@ use crate::x11::Icon;
 
 /// Encodes an ARGB icon as PNG and writes it to `path`, skipping identical files.
 ///
+/// Returns `true` when the file was created or replaced, and `false` when it
+/// already contained the same bytes.
+///
 /// # Errors
 ///
 /// Returns an error when encoding fails or the file cannot be created or written.
-pub fn write(path: &Path, icon: &Icon) -> Result<(), Error> {
+pub fn write(path: &Path, icon: &Icon) -> Result<bool, Error> {
     let bytes = encode(icon).map_err(|source| Error::Encode {
         path: path.to_path_buf(),
         source,
     })?;
 
     if read(path).is_ok_and(|existing| existing == bytes) {
-        return Ok(());
+        return Ok(false);
     }
 
     let Some(parent) = path.parent() else {
@@ -40,7 +43,9 @@ pub fn write(path: &Path, icon: &Icon) -> Result<(), Error> {
     write_file(path, bytes).map_err(|source| Error::Write {
         path: path.to_path_buf(),
         source,
-    })
+    })?;
+
+    Ok(true)
 }
 
 fn encode(icon: &Icon) -> Result<Vec<u8>, EncodingError> {
@@ -160,7 +165,7 @@ mod tests {
 
         let before = metadata(&path).unwrap().modified().unwrap();
 
-        write(&path, &icon(0xff00_0000)).unwrap();
+        assert!(!write(&path, &icon(0xff00_0000)).unwrap());
 
         assert_eq!(metadata(&path).unwrap().modified().unwrap(), before);
     }
@@ -174,7 +179,7 @@ mod tests {
 
         let before = metadata(&path).unwrap().modified().unwrap();
 
-        write(&path, &icon(0xff00_ff00)).unwrap();
+        assert!(write(&path, &icon(0xff00_ff00)).unwrap());
 
         assert_ne!(metadata(&path).unwrap().modified().unwrap(), before);
         assert_eq!(decode(&path).4[..4], [0, 255, 0, 255]);

@@ -56,18 +56,23 @@ pub fn sync_window(
 
     let applications = desktop::applications_dir()?;
     let alias = aliases.icon_for(&wm_class.class, &wm_class.instance);
+    let mut entry_current = false;
 
     if !options.force {
         let state = desktop::state(&applications, &wm_class.class, config.max_age())?;
 
-        let settled = match state {
-            EntryState::Blocked => true,
-            EntryState::Current => !needs_rewrite(&applications, &wm_class.class, alias)?,
-            EntryState::Missing | EntryState::Stale => false,
-        };
-
-        if settled {
+        if state == EntryState::Blocked {
             return Ok(None);
+        }
+
+        if state == EntryState::Current {
+            if let Some(icon) = alias {
+                if !needs_rewrite(&applications, &wm_class.class, icon)? {
+                    return Ok(None);
+                }
+            } else {
+                entry_current = true;
+            }
         }
     }
 
@@ -83,7 +88,11 @@ pub fn sync_window(
             icon.height
         ));
 
-        png::write(&icon_path, &icon)?;
+        let icon_changed = png::write(&icon_path, &icon)?;
+
+        if entry_current && !icon_changed {
+            return Ok(None);
+        }
 
         return desktop::write_entry(&applications, &wm_class.class, &icon_path);
     };
@@ -91,15 +100,8 @@ pub fn sync_window(
     desktop::write_named_entry(&applications, &wm_class.class, alias)
 }
 
-fn needs_rewrite(applications: &Path, class: &str, alias: Option<&str>) -> Result<bool, Error> {
-    let Some(current) = desktop::entry_icon(applications, class)? else {
-        return Ok(true);
-    };
-
-    match alias {
-        Some(icon) => Ok(current != icon),
-        None => Ok(!Path::new(&current).is_absolute()),
-    }
+fn needs_rewrite(applications: &Path, class: &str, icon: &str) -> Result<bool, Error> {
+    Ok(desktop::entry_icon(applications, class)?.as_deref() != Some(icon))
 }
 
 /// Syncs every window in `_NET_CLIENT_LIST` and returns how many entries were written.
